@@ -1,0 +1,5 @@
+@extends('errors.layout')
+@section('code', '503')
+@section('icon', 'bi-tools')
+@section('title', 'Service unavailable')
+@section('message', 'We are doing some work right now. Please try again shortly.')

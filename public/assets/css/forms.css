@@ -1,0 +1,354 @@
+/* ==========================================================================
+   forms.css: card / footer bar / form spacing / disabled button, app wide.
+   Loaded after theme.css (see resources/views/inertia.blade.php), so it wins.
+   It is the look of the My Profile page, available to every page:
+
+     <div class="card">
+       <div class="card-header">Title</div>
+       <div class="card-body"> ...fields... </div>
+       <div class="card-footer"><button class="btn btn-primary">Save</button></div>
+     </div>
+
+   Stat cards (.stat-card, .stat-filter-card) keep their own look.
+   ========================================================================== */
+
+/* --- Roundness: one place to change it for every input and button in the app ---
+   Search boxes stay pill-shaped: their own rules (.search-box .form-control, input[placeholder*="earch"],
+   .usr-filter .form-select) are more specific than the rules below, so they win. */
+:root {
+    --radius-input: 12px;
+    --radius-input-sm: 10px;
+    --radius-btn: 999px;
+}
+
+/* Inputs */
+.form-control, .form-select, .input-group-text { border-radius: var(--radius-input); }
+.form-control-sm, .form-select-sm,
+.input-group-sm > .form-control, .input-group-sm > .form-select, .input-group-sm > .input-group-text { border-radius: var(--radius-input-sm); }
+
+/* Buttons: pill, with a little more side padding so the ends do not look cramped. */
+.btn, .btn-sm, .btn-lg { border-radius: var(--radius-btn); }
+.btn { padding-left: 1.1rem; padding-right: 1.1rem; }
+.btn-sm { padding-left: .85rem; padding-right: .85rem; }
+/* Icon-only buttons stay compact (a round, not a wide pill). */
+.btn:has(> .bi:only-child) { padding-left: .7rem; padding-right: .7rem; }
+.btn-sm:has(> .bi:only-child) { padding-left: .55rem; padding-right: .55rem; }
+
+/* Joined controls keep their inner edges square; only the outer ends are round. */
+.btn-group > .btn:first-child:not(:last-child) { border-radius: var(--radius-btn) 0 0 var(--radius-btn); }
+.btn-group > .btn:last-child:not(:first-child) { border-radius: 0 var(--radius-btn) var(--radius-btn) 0; }
+.btn-group > .btn:only-child { border-radius: var(--radius-btn); }
+/* A button attached to an input uses the input's radius (Bootstrap already squares the joined side). */
+.input-group > .btn { border-radius: var(--radius-input); }
+
+/* ==========================================================================
+   Dropdown lists: one look for native <select>, Bootstrap dropdown menus and the
+   custom SearchSelect / SearchMultiSelect panels (rounded panel, soft accent hover, check on the chosen row).
+   ========================================================================== */
+
+/* Dark mode / older browsers: keep the native list readable in both themes. */
+select option { background-color: var(--card-bg); color: var(--text-main); }
+
+/* Native <select>: Chrome / Edge 135+ let CSS style the open list (appearance: base-select).
+   Other browsers keep their own list, so nothing breaks there. Bootstrap's arrow on the closed box is kept. */
+@supports (appearance: base-select) {
+    select.form-select:not([multiple]):not([size]),
+    select.form-control:not([multiple]):not([size]) { appearance: base-select; align-items: center; }
+    select.form-select::picker-icon, select.form-control::picker-icon { display: none; }
+
+    select.form-select::picker(select),
+    select.form-control::picker(select) {
+        appearance: base-select;
+        margin-top: 6px; padding: 6px; max-height: 320px;
+        background: var(--card-bg); color: var(--text-main);
+        border: 1px solid var(--card-border); border-radius: 12px; box-shadow: var(--shadow-md);
+    }
+    select.form-select option, select.form-control option {
+        display: flex; align-items: center; gap: 8px;
+        padding: 8px 12px; border-radius: 8px;
+        font-size: .9rem; font-weight: 500; color: var(--text-main); background: transparent;
+    }
+    select.form-select-sm option { padding: 6px 10px; font-size: .82rem; }
+    select.form-select option:hover, select.form-select option:focus-visible,
+    select.form-control option:hover, select.form-control option:focus-visible { background: rgba(var(--accent-rgb), .1); outline: 0; }
+    select.form-select option:checked, select.form-control option:checked { background: rgba(var(--accent-rgb), .16); font-weight: 700; }
+    select.form-select option::checkmark, select.form-control option::checkmark { order: 2; margin-left: auto; color: var(--accent); }
+    select.form-select option:disabled, select.form-control option:disabled { opacity: .45; }
+}
+
+/* Bootstrap dropdown menus (user menu, company switch, column toggles ...) */
+.dropdown-menu { padding: 6px; }
+.dropdown-item { border-radius: 8px; padding: .45rem .75rem; font-size: .88rem; font-weight: 500; color: var(--text-main); }
+.dropdown-item:hover, .dropdown-item:focus { background: rgba(var(--accent-rgb), .1); color: var(--text-main); }
+.dropdown-item.active, .dropdown-item:active { background: rgba(var(--accent-rgb), .16); color: var(--text-main); font-weight: 700; }
+.dropdown-item.disabled, .dropdown-item:disabled { opacity: .5; }
+.dropdown-divider { margin: 6px 4px; border-color: var(--card-border); }
+
+/* Custom searchable lists (SearchSelect, SearchMultiSelect) */
+.dd-panel { position: absolute; z-index: 1080; width: 100%; margin-top: 6px; overflow: hidden; background: var(--card-bg); border: 1px solid var(--card-border); border-radius: 12px; box-shadow: var(--shadow-md); }
+.dd-search { display: flex; align-items: center; gap: 8px; padding: 8px; border-bottom: 1px solid var(--card-border); }
+.dd-list { list-style: none; margin: 0; padding: 6px; max-height: 220px; overflow-y: auto; }
+.dd-opt { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-radius: 8px; font-size: .9rem; font-weight: 500; color: var(--text-main); cursor: pointer; }
+.dd-opt.is-active, .dd-opt:hover { background: rgba(var(--accent-rgb), .1); }
+.dd-opt.is-selected { font-weight: 700; background: rgba(var(--accent-rgb), .16); }
+.dd-opt .dd-check { margin-left: auto; color: var(--accent); }
+.dd-empty { padding: 10px 12px; font-size: .85rem; color: var(--text-muted); }
+
+/* --- Card shape --- */
+.card:not(.stat-card):not(.stat-filter-card) { border-radius: 14px; border-color: var(--card-border); }
+
+/* Desktop only: phones keep the compact 14px padding from theme.css. */
+@media (min-width: 768px) {
+    .card:not(.stat-card):not(.stat-filter-card) > .card-body { padding: 22px 24px; }
+    .card:not(.stat-card):not(.stat-filter-card) > .card-header { padding-left: 24px; padding-right: 24px; }
+    .card:not(.stat-card):not(.stat-filter-card) > .card-footer { padding-left: 24px; padding-right: 24px; }
+}
+
+/* Bold title row (same as the Profile cards). Header keeps its divider and any buttons inside it. */
+.card:not(.stat-card):not(.stat-filter-card) > .card-header { padding-top: 15px; padding-bottom: 15px; font-size: 1.02rem; font-weight: 700; }
+
+/* Optional subtitle under a title, and a standalone big title for a card without a header. */
+.card-sub { margin: 0 0 16px; font-size: .88rem; color: var(--text-muted); }
+.card-title-lg { margin: 0 0 4px; font-size: 1.02rem; font-weight: 700; }
+
+/* --- Footer bar: the Save / action buttons under a card --- */
+.card-footer {
+    padding: 14px 18px;
+    background: rgba(127, 127, 127, .05);
+    border-top: 1px solid var(--card-border);
+    border-radius: 0 0 14px 14px;
+}
+/* Not flex on purpose: footers that hold text, spans or pagination keep flowing normally.
+   For buttons use  class="card-footer d-flex flex-wrap align-items-center gap-2"  (add justify-content-end to right-align). */
+.card-footer .btn + .btn { margin-left: 8px; }
+
+/* --- Standalone save bar: the same footer look for pages whose sections are not one .card (Settings tabs).
+   Put class="save-bar" on the div that holds the Save button(s); right aligned, buttons keep their own width. --- */
+.save-bar {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px;
+    margin-top: 20px; padding: 14px 24px;
+    background: rgba(127, 127, 127, .05);
+    border: 1px solid var(--card-border); border-radius: 14px;
+}
+.save-bar .btn, .save-bar.settings-actions .btn { flex: 0 0 auto; }
+.save-bar .btn + .btn { margin-left: 0; }
+@media (max-width: 575.98px) { .save-bar { padding: 12px 14px; } .save-bar .btn { flex: 1 1 auto; } }
+
+/* --- Modals: same title / body / footer look as a card ---
+   The small confirm / master-PIN dialogs keep their own footer (.confirm-footer). Coloured headers
+   (bg-danger, bg-light ...) keep their colour, they only get the new spacing. */
+.modal-header { padding: 16px 24px; border-bottom: 1px solid var(--card-border); }
+.modal-title { font-size: 1.02rem; font-weight: 700; }
+@media (min-width: 768px) { .modal-body { padding: 22px 24px; } }
+/* Bootstrap adds a .25rem margin around each footer child, so the padding is a little smaller than the card footer's. */
+.modal-footer:not(.confirm-footer) {
+    padding: 10px 20px;
+    background: rgba(127, 127, 127, .05);
+    border-top: 1px solid var(--card-border);
+    border-radius: 0 0 16px 16px;
+    justify-content: flex-end;
+}
+
+/* --- Master password box (PinField.vue): the same look in every modal and page --- */
+.pin-field-label { display: flex; align-items: center; gap: 5px; margin-bottom: 3px; font-size: .72rem; font-weight: 600; color: var(--text-muted); }
+/* Four digit cells (PinField): each digit gets its own box; one invisible input on top takes the typing. */
+.pin-cells { position: relative; display: inline-flex; gap: 8px; cursor: text; }
+.pin-cell {
+    width: 38px; height: 44px; display: flex; align-items: center; justify-content: center;
+    background: var(--card-bg); border: 1.5px solid var(--card-border-strong, #cbd5e1); border-radius: 10px;
+    transition: border-color .15s, box-shadow .15s, background-color .15s;
+}
+.pin-cell.filled { background: rgba(var(--accent-rgb), .06); }
+.pin-cell.active { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(var(--accent-rgb), .18); }
+/* A blinking cursor in the next empty cell says "type here". */
+.pin-cell.active:not(.filled)::after { content: ''; width: 2px; height: 22px; border-radius: 1px; background: var(--accent); animation: pin-caret 1s steps(1) infinite; }
+@keyframes pin-caret { 50% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .pin-cell.active:not(.filled)::after { animation: none; } }
+.pin-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--text-main); }
+.pin-cells.is-valid .pin-cell { border-color: #16a34a; background: rgba(22, 163, 74, .08); }
+.pin-cells.is-valid .pin-dot { background: #16a34a; }
+.pin-cells.is-invalid .pin-cell { border-color: #dc2626; background: rgba(220, 38, 38, .06); }
+.pin-cells.is-invalid .pin-dot { background: #dc2626; }
+.pin-cells.is-invalid:not(.is-off) { animation: pin-shake .35s; }
+.pin-cells.is-off { opacity: .55; cursor: not-allowed; }
+.pin-cells > input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; border: 0; padding: 0; cursor: inherit; font-size: 16px; /* 16px: iOS does not zoom in */ }
+@keyframes pin-shake { 20%, 60% { transform: translateX(-4px); } 40%, 80% { transform: translateX(4px); } }
+@media (prefers-reduced-motion: reduce) { .pin-cells.is-invalid:not(.is-off) { animation: none; } }
+.pin-field-note { min-height: 1.25rem; margin: 5px 0 0; font-size: .78rem; font-weight: 500; line-height: 1.25; }
+.pin-field-nopin { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 10px; font-size: .82rem; color: #92400e; background: rgba(245, 158, 11, .12); border: 1px solid rgba(245, 158, 11, .35); }
+[data-bs-theme="dark"] .pin-field-nopin { color: #fcd34d; }
+
+/* --- Form spacing inside cards (label / hint), same rhythm as Profile --- */
+.card .form-label { margin-bottom: 6px; }
+.card .form-text { margin-top: 5px; }
+
+/* --- Disabled primary button keeps the accent colour, just faded --- */
+.btn-primary:disabled, .btn-primary.disabled {
+    background: linear-gradient(135deg, var(--accent), var(--accent-2));
+    border: 0; box-shadow: none; transform: none;
+    opacity: .45; cursor: not-allowed;
+}
+.btn-outline-primary:disabled, .btn-outline-primary.disabled { opacity: .5; cursor: not-allowed; }
+
+/* ==========================================================================
+   Capsule (pill) shapes: stat / filter cards and filter bars
+   --radius-pill is one number to change; wrapped (tall) bars fall back to --radius-pill-soft.
+   ========================================================================== */
+:root { --radius-pill: 999px; --radius-pill-soft: 24px; --radius-card-pill: 16px; }
+
+/* --- Stat filter cards (Total / Synced / Pending ... on the sync pages): soft round (16px) ---
+   Side padding keeps the icon and the number clear of the round ends. */
+.stat-filter-card.card { border-radius: var(--radius-card-pill); }
+/* Medium size: 64px high, 40px icon tile. */
+.stat-filter-card .card-body { grid-template-columns: 40px minmax(0, 1fr); column-gap: 13px; padding: 10px 20px 10px 14px !important; min-height: 64px; }
+.stat-filter-card .card-body::before { width: 40px; height: 40px; border-radius: 11px; }
+.stat-filter-card .card-body::after { width: 21px; height: 21px; }
+.stat-filter-card .card-title, .stat-filter-card h5, .stat-filter-card h4, .stat-filter-card h3 { font-size: 1.45rem; }
+.stat-filter-card .text-muted, .stat-filter-card small { font-size: .7rem !important; }
+/* The "selected" tick moves in from the old square corner. */
+.stat-filter-card.card.stat-filter-active::after, .stat-filter-card.card[class*="stat-filter-s"]::after, .stat-filter-card.card.stat-filter-danger::after, .stat-filter-card.card.stat-filter-warning::after, .stat-filter-card.card.stat-filter-info::after { top: 6px; right: 14px; }
+@media (max-width: 767.98px) {
+    .stat-filter-card .card-body { grid-template-columns: 36px minmax(0, 1fr); column-gap: 10px; padding: 9px 14px 9px 10px !important; min-height: 56px; }
+    .stat-filter-card .card-body::before { width: 36px; height: 36px; border-radius: 10px; }
+    .stat-filter-card .card-body::after { width: 19px; height: 19px; }
+    .stat-filter-card .card-title, .stat-filter-card h5 { font-size: 1.3rem; }
+    .stat-filter-card.card.stat-filter-active::after, .stat-filter-card.card[class*="stat-filter-s"]::after, .stat-filter-card.card.stat-filter-danger::after, .stat-filter-card.card.stat-filter-warning::after, .stat-filter-card.card.stat-filter-info::after { top: 5px; right: 12px; }
+}
+
+/* --- Filter bars (the surface above a table): a pill on one line, a soft round box when it wraps.
+   A .toolbar inside a card is only a section of that card, so it keeps its shape. --- */
+.page-content > .d-flex.justify-content-between.align-items-center.mb-3 {
+    border-radius: var(--radius-pill); padding-left: 20px; padding-right: 20px;
+}
+@media (max-width: 991.98px) {
+    .page-content > .d-flex.justify-content-between.align-items-center.mb-3 { border-radius: var(--radius-pill-soft); }
+}
+
+/* --- Filter controls are pills: the small selects / inputs used in filter rows and toolbars.
+   (Normal form fields stay 12px. A textarea or a joined input-group keeps its own shape.) --- */
+/* One compact height for every filter control (matches .btn-sm): 30px, small text, tight arrow. */
+.form-select-sm, .form-control-sm:not(textarea) {
+    border-radius: var(--radius-pill); min-height: 30px; height: 30px;
+    padding-top: .15rem; padding-bottom: .15rem; padding-left: .85rem; font-size: .8rem;
+}
+.form-select-sm { padding-right: 1.9rem; background-position: right .6rem center; background-size: 12px 9px; }
+.input-group-sm > .form-control, .input-group-sm > .form-select, .input-group-sm > .input-group-text { border-radius: var(--radius-input-sm); }
+textarea.form-control-sm { border-radius: var(--radius-input-sm); }
+
+/* ==========================================================================
+   Button heights (tablet / desktop): normal 32px, small 28px, so buttons line up with the 30px filter controls.
+   Phones keep the 38px touch size from theme.css. Deliberately big save bars keep their own padding.
+   ========================================================================== */
+@media (min-width: 768px) {
+    .btn { min-height: 32px; padding-top: .25rem; padding-bottom: .25rem; font-size: .84rem; }
+    .btn-sm { min-height: 28px; padding-top: .15rem; padding-bottom: .15rem; font-size: .78rem; }
+    /* Page action buttons ("Pull from ERPLY", "Reload" ...): many pages define .act-btn at 38px, this out-ranks them. */
+    .btn.act-btn { height: 32px; padding: 0 14px; font-size: .84rem; }
+    .btn.act-btn.btn-sm { height: 28px; }
+}
+
+/* --- Batch size per sync (BatchInline.vue / BatchStatus.vue): the "per run" box sits on the switch's own row --- */
+.sync-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.sync-row-main { flex: 1 1 260px; min-width: 0; }
+.sync-sub { margin: 6px 0 2px 28px; padding-left: 14px; border-left: 2px solid var(--card-border); }
+.batch-box { display: inline-flex; align-items: center; gap: 6px; flex: none; }
+.batch-input.form-control { width: 84px; height: 30px; padding: 0 10px; text-align: right; }
+.batch-input.form-control.is-set { border-color: var(--accent); background-color: var(--card-bg); font-weight: 700; color: var(--text-main); }
+.batch-unit { font-size: .74rem; color: var(--text-muted); white-space: nowrap; }
+.batch-clear, .batch-clear-gap { width: 22px; height: 22px; flex: none; }
+.batch-clear { border: 0; background: transparent; color: var(--text-muted); border-radius: 50%; line-height: 1; padding: 0; font-size: .68rem; }
+.batch-clear:hover { background: rgba(var(--accent-rgb), .14); color: var(--text-main); }
+.batch-progress { display: inline-flex; align-items: center; gap: 5px; margin-top: 3px; padding: 1px 9px; border-radius: 999px; font-size: .72rem; font-weight: 600; line-height: 1.5; color: var(--text-muted); background: rgba(127, 140, 160, .13); }
+.batch-progress.tone-ok { color: #198754; background: rgba(25, 135, 84, .12); }
+.batch-progress.tone-warn { color: #b7791f; background: rgba(183, 121, 31, .14); }
+.batch-progress.tone-bad { color: #dc3545; background: rgba(220, 53, 69, .12); }
+.batch-list { border: 1px solid var(--card-border); border-radius: 14px; overflow: hidden; }
+.batch-line { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 2px 12px; padding: 9px 14px; border-top: 1px solid var(--card-border); }
+.batch-line:first-child { border-top: 0; }
+.batch-line-error { grid-column: 1 / -1; }
+.batch-card-head { padding: 12px 16px 4px; }
+.batch-line-sub { padding-left: 34px; background: rgba(var(--accent-rgb), .025); }
+
+
+.batch-page { max-width: 980px; }
+.batch-toggle { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; border: 0; background: transparent; text-align: left; color: var(--text-main); }
+.batch-sec-title { display: inline-flex; align-items: center; gap: 6px; border: 0; background: transparent; padding: 0; margin: 0 0 6px 2px; font-size: .74rem; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: var(--text-muted); }
+.batch-controls { display: contents; }
+.batch-from { display: flex; align-items: center; gap: 6px; margin: 0; font-size: .72rem; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--text-muted); min-width: 0; }
+.batch-from > span { flex: none; }
+.batch-from-gap { display: none; }
+.batch-date.form-control { width: 100%; min-width: 0; height: 30px; padding: 0 8px; font-size: .78rem; }
+.batch-date.form-control.is-changed { border-color: rgba(var(--accent-rgb), .7); background: rgba(var(--accent-rgb), .06); }
+.batch-kids { border: 0; background: transparent; color: var(--text-muted); width: 20px; height: 20px; padding: 0; font-size: .7rem; border-radius: 50%; }
+.batch-kids:hover { background: rgba(var(--accent-rgb), .14); color: var(--text-main); }
+/* Three fixed columns (label | From | per run) so every row lines up; on a phone each part stacks. */
+.batch-page .batch-line { grid-template-columns: minmax(0, 1fr); row-gap: 6px; }
+@media (min-width: 768px) {
+    .batch-page .batch-line { grid-template-columns: minmax(0, 1fr) 236px 148px; column-gap: 14px; }
+    .batch-from-gap { display: block; }
+    .batch-line-error { grid-column: 1 / -1; }
+}
+.batch-save { position: sticky; bottom: 0; z-index: 20; margin: 0 -4px; padding: 12px 16px; background: var(--card-bg); border: 1px solid var(--card-border); border-radius: 14px; box-shadow: 0 -6px 18px rgba(15, 23, 42, .08); }
+.batch-toggle.is-static { cursor: default; }
+.batch-card .card-body { padding-bottom: 6px; }
+
+/* --- Batch size page: clean table layout (Sync | Progress | From | Per run) --- */
+.bt-card { background: var(--card-bg); border: 1px solid var(--card-border); border-radius: 16px; margin-bottom: 16px; overflow: hidden; }
+.bt-card-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; padding: 14px 18px; border: 0; background: transparent; text-align: left; color: var(--text-main); }
+.bt-card-head.is-static { cursor: default; }
+/* The one default number for every push module without its own number (top of the Batch size page). */
+.bt-default { display: flex; align-items: center; gap: 16px; padding: 12px 18px; margin-bottom: 16px; background: var(--card-bg); border: 1px solid var(--card-border); border-left: 4px solid var(--bs-primary, #0d6efd); border-radius: 16px; }
+.bt-default > div:first-child { flex: 1 1 0; min-width: 0; }
+.bt-default .bt-default-input { width: 110px; flex: none; }
+@media (max-width: 575.98px) { .bt-default { flex-wrap: wrap; } }
+.bt-card-title { font-weight: 700; font-size: 1rem; }
+.bt-card-title span { font-weight: 500; font-size: .85rem; color: var(--text-muted); margin-left: 6px; }
+.bt-card-sub { font-size: .78rem; color: var(--text-muted); margin-top: 2px; }
+.bt-count { font-size: .72rem; font-weight: 700; color: var(--accent); background: rgba(var(--accent-rgb), .12); border-radius: 999px; padding: 1px 9px; white-space: nowrap; }
+.bt-body { border-top: 1px solid var(--card-border); padding: 4px 18px 12px; }
+.bt-section + .bt-section { border-top: 1px solid var(--card-border); }
+.bt-sec-head { display: flex; align-items: center; gap: 8px; width: 100%; border: 0; background: transparent; padding: 12px 0; text-align: left; color: var(--text-main); }
+.bt-sec-name { font-weight: 700; font-size: .92rem; }
+.bt-sec-meta { font-size: .78rem; color: var(--text-muted); margin-right: auto; }
+.bt-table { padding-bottom: 8px; }
+.bt-row { display: grid; grid-template-columns: minmax(150px, 1.1fr) minmax(130px, 1.2fr) 206px 124px; align-items: center; gap: 4px 14px; padding: 8px 0; border-top: 1px solid var(--card-border); }
+.bt-row.bt-head { border-top: 0; padding: 0 0 6px; font-size: .68rem; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: var(--text-muted); }
+.bt-row.is-set { background: linear-gradient(90deg, rgba(var(--accent-rgb), .07), transparent 70%); }
+.bt-child .bt-name { padding-left: 26px; }
+.bt-child .bt-label { font-weight: 500; }
+.bt-name { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.bt-label { font-weight: 600; font-size: .88rem; color: var(--text-main); }
+.bt-label .bi { color: var(--accent); margin-right: 4px; }
+.bt-more { border: 1px solid var(--card-border); background: transparent; color: var(--text-muted); border-radius: 999px; padding: 0 7px; height: 20px; font-size: .68rem; line-height: 1; flex: none; }
+.bt-more:hover { border-color: var(--accent); color: var(--accent); }
+.bt-progress { font-size: .78rem; color: var(--text-muted); line-height: 1.3; }
+.bt-progress.tone-ok { color: #198754; }
+.bt-progress.tone-warn { color: #b7791f; }
+.bt-progress.tone-bad { color: #dc3545; }
+.bt-na { color: var(--text-muted); opacity: .5; padding-left: 4px; }
+.bt-limit .batch-box { width: 100%; }
+.bt-limit .batch-input.form-control { flex: 1; width: auto; min-width: 0; }
+.bt-limit .batch-unit { display: none; }
+.bt-error { grid-column: 1 / -1; }
+@media (max-width: 767.98px) {
+    .bt-row { grid-template-columns: 1fr 1fr; }
+    .bt-row.bt-head { display: none; }
+    .bt-name, .bt-progress { grid-column: 1 / -1; }
+}
+
+/* --- Link cards ("Batch size", "Push / Pull conditions"): text on the left, one button on the right, same row --- */
+.link-card { display: flex; align-items: center; gap: 16px; padding: 12px 16px; margin-bottom: 12px; border: 1px solid var(--card-border); border-radius: 14px; background: var(--card-bg); }
+.link-card > div:first-child { flex: 1 1 0; min-width: 0; }
+.link-card > div:first-child > .fw-semibold { font-size: .92rem; margin-bottom: 2px; }
+.link-card > div:first-child > .small { line-height: 1.4; }
+.link-card > .btn, .link-card > a.btn { flex: none; margin-left: auto; white-space: nowrap; }
+@media (max-width: 575.98px) { .link-card { flex-wrap: wrap; } .link-card > .btn, .link-card > a.btn { margin-left: 0; } }
+
+/* Hand cursor on everything that can be clicked: dropdowns and their options, buttons, checkboxes, radios, labels of them. */
+select, .form-select, select option, .dd-opt, .dd-panel li,
+button:not(:disabled), .btn:not(:disabled), [role="button"], summary,
+input[type="checkbox"], input[type="radio"], label.form-check-label, label[for] { cursor: pointer; }
+::picker(select) { cursor: pointer; }
+::picker(select) option { cursor: pointer; }
+select:disabled, .form-select:disabled, button:disabled, .btn:disabled, input:disabled { cursor: not-allowed; }
+.dd-empty { cursor: default; }

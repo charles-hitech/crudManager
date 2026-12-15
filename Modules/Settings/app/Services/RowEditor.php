@@ -1,0 +1,190 @@
+<?php
+
+namespace Modules\Settings\Services;
+
+use App\Support\ColumnCrypt;
+use Illuminate\Database\QueryException;
+use Illuminate\Support\Facades\DB;
+
+/**
+ * Reads one row (by primary key) with a description of each column, and updates the columns that may be changed.
+ * Everything is checked again here: the page is never trusted. The primary key, generated / audit columns, encrypted
+ * columns and anything holding ciphertext or a hash are read-only and are never written back.
+ */
+final class RowEditor
+{
+    private const AUDIT_COLUMNS = ['created_at', 'updated_at', 'deleted_at', 'created_by', 'updated_by', 'deleted_by'];
+
+    /**
+     * @return array{table:string,pk:string,id:string,columns:list<array>,row:array}
+     *
+     * @throws SchemaChangeException
+     */
+    public static function load(string $table, string|int $id): array
+    {
+        [$t, $pk, $why] = SqlQueryRunner::deletableTable($table);
+        if ($t === null) {
+            throw new SchemaChangeException('table', (string) $why);
+        }
+        $row = DB::table($t)->where($pk, $id)->first();
+        if (! $row) {
+            throw new SchemaChangeException('id', 'That row no longer exists.');
+        }
+        $row = (array) $row;
+        $meta = SchemaInspector::table($t, true)['columns'];
+
+        $columns = [];
+        $values = [];
+        foreach ($meta as $name => $m) {
+            $c = self::describe($t, $pk, (string) $name, $m, $row[$name] ?? null);
+            $columns[] = $c;
+            $values[$name] = $c['readonly'] && $c['hidden'] ? null : $row[$name] ?? null;
+        }
+
+        return ['table' => $t, 'pk' => $pk, 'id' => (string) $id, 'columns' => $columns, 'row' => $values];
+    }
+
+    /**
+     * @param  array<string, mixed>  $values  column => new value (only the columns the user changed need to be sent)
+     * @return array{table:string,pk:string,changes:array<string,array{0:mixed,1:mixed}>}
+     *
+     * @throws SchemaChangeException
+     */
+    public static function update(string $table, string|int $id, array $values): array
+    {
+        $info = self::load($table, $id);
+        $t = $info['table'];
+        $pk = $info['pk'];
+        $cols = collect($info['columns'])->keyBy('name');
+
+        $new = [];
+        $changes = [];
+        foreach ($values as $name => $value) {
+            $c = $cols->get($name);
+            if (! $c) {
+                throw new SchemaChangeException('values', "Unknown column \"$name\".");
+            }
+            if ($c['readonly']) {
+                throw new SchemaChangeException('values', "Column \"$name\" is read-only ({$c['reason']}).");
+            }
+            $v = self::coerce($c, $value);
+            $old = $info['row'][$name] ?? null;
+            if (self::same($old, $v)) {
+                continue;
+            }
+            $new[$name] = $v;
+            $changes[$name] = [SqlQueryRunner::show($old), SqlQueryRunner::show($v)];
+        }
+        if (! $new) {
+            throw new SchemaChangeException('values', 'Nothing was changed.');
+        }
+
+        try {
+            DB::connection()->transaction(function () use ($t, $pk, $id, $new) {
+                $n = DB::table($t)->where($pk, $id)->limit(1)->update($new);
+                if ($n === 0 && ! DB::table($t)->where($pk, $id)->exists()) {
+                    throw new SchemaChangeException('id', 'That row no longer exists.');
+                }
+            });
+        } catch (QueryException $e) {
+            throw new SchemaChangeException('values', self::dbError($e));
+        }
+
+        return ['table' => $t, 'pk' => $pk, 'changes' => $changes];
+    }
+
+    /** @return array{name:string,type:string,input:string,nullable:bool,readonly:bool,hidden:bool,reason:?string,options:list<string>,default:mixed} */
+    private static function describe(string $table, string $pk, string $name, array $m, mixed $value): array
+    {
+        $type = strtolower((string) $m['type']);
+        $input = 'text';
+        $options = [];
+        if ($type === 'tinyint(1)') {
+            $input = 'select';
+            $options = ['0', '1'];
+        } elseif (str_starts_with($type, 'enum(')) {
+            $input = 'select';
+            preg_match_all("/'((?:[^']|'')*)'/", $type, $mm);
+            $options = array_map(fn ($o) => str_replace("''", "'", $o), $mm[1]);
+        } elseif (preg_match('/^(tiny|small|medium|big)?int|^(decimal|numeric|float|double|real)/', $type)) {
+            $input = 'number';
+        } elseif (preg_match('/text|json/', $type)) {
+            $input = 'textarea';
+        } elseif (preg_match('/blob|binary|bit|geometry|point|polygon/', $type)) {
+            $input = 'binary';
+        }
+
+        $extra = strtolower((string) $m['extra']);
+        $reason = null;
+        $hidden = false;
+        if ($name === $pk) {
+            $reason = 'primary key';
+        } elseif (str_contains($extra, 'auto_increment') || str_contains($extra, 'generated')) {
+            $reason = 'generated by the database';
+        } elseif (in_array($name, self::AUDIT_COLUMNS, true)) {
+            $reason = 'maintained by the app';
+        } elseif (ColumnCrypt::isEncrypted($table, $name)) {
+            $reason = 'encrypted column';
+            $hidden = true;
+        } elseif ($input === 'binary') {
+            $reason = 'binary data';
+        } elseif (is_string($value) && SqlQueryRunner::show($value) === SqlQueryRunner::HIDDEN) {
+            $reason = 'protected value (secret or hash)';
+            $hidden = true;
+        } elseif (is_string($value) && ! mb_check_encoding($value, 'UTF-8')) {
+            $reason = 'binary data';
+        }
+
+        return ['name' => $name, 'type' => $type, 'input' => $input, 'nullable' => (bool) $m['nullable'], 'readonly' => $reason !== null, 'hidden' => $hidden,
+            'reason' => $reason, 'options' => $options, 'default' => $m['default']];
+    }
+
+    private static function coerce(array $c, mixed $value): mixed
+    {
+        $name = $c['name'];
+        if ($value !== null && ! is_scalar($value)) {
+            throw new SchemaChangeException('values', "\"$name\": invalid value.");
+        }
+        if ($value === null || ($value === '' && $c['input'] !== 'text' && $c['input'] !== 'textarea')) {
+            if (! $c['nullable']) {
+                throw new SchemaChangeException('values', "\"$name\" cannot be empty (NULL is not allowed).");
+            }
+
+            return null;
+        }
+        $v = (string) $value;
+        if ($c['input'] === 'number' && ! is_numeric($v)) {
+            throw new SchemaChangeException('values', "\"$name\" must be a number.");
+        }
+        if ($c['input'] === 'select' && ! in_array($v, $c['options'], true)) {
+            throw new SchemaChangeException('values', "\"$name\": choose one of ".implode(', ', $c['options']).'.');
+        }
+        if (mb_strlen($v) > 65535) {
+            throw new SchemaChangeException('values', "\"$name\" is too long.");
+        }
+
+        return $v;
+    }
+
+    private static function same(mixed $a, mixed $b): bool
+    {
+        if ($a === null || $b === null) {
+            return $a === $b;
+        }
+
+        return (string) $a === (string) $b || (is_numeric($a) && is_numeric($b) && (float) $a === (float) $b);
+    }
+
+    private static function dbError(QueryException $e): string
+    {
+        $code = (string) $e->getCode();
+        if ($code === '23000') {
+            return stripos((string) ($e->errorInfo[2] ?? ''), 'Duplicate') !== false
+                ? 'Another row already has that value (it must be unique).'
+                : 'The value breaks a rule of a related table (foreign key).';
+        }
+        $msg = (string) ($e->errorInfo[2] ?? $e->getMessage());
+
+        return 'The update failed: '.mb_substr($msg, 0, 300);
+    }
+}
