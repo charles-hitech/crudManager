@@ -58,6 +58,26 @@ composer run dev
 
 Starts `php artisan serve`, `queue:listen`, `php artisan pail` (logs) and `npm run dev` (Vite). Alternatives: `php artisan serve` + `npm run dev`, or `npm run build` for production assets.
 
+
+## Docker
+
+One command runs everything (app, queue worker, scheduler, Reverb, MySQL). No local PHP/Node/MySQL needed.
+
+```bash
+./setup.sh local                 # development  -> http://localhost:8000
+./setup.sh server app.example.com   # production   -> http://app.example.com:8000
+```
+
+On Windows PowerShell use `.\setup.ps1 local` (server mode: run `./setup.sh server <domain>` on the Linux server).
+
+- Migrations and the first-time seed run automatically. Login: `admin@example.com` / `Admin@1234` (change it).
+- Settings live in `.env.docker` (created by the script; `server` mode generates random DB/Reverb secrets). Defaults are in [.env.docker.example](.env.docker.example). It is separate from your normal `.env`.
+- `server` mode adds [docker-compose.prod.yml](docker-compose.prod.yml): auto-restart, debug off, MySQL not exposed. Put nginx/Caddy with HTTPS in front if needed.
+- `VITE_REVERB_*` are baked in at build time; re-run the script after changing them. Re-running is safe (no reseed).
+- Plain equivalent: `docker compose --env-file .env.docker up --build -d`
+- Artisan: `docker compose --env-file .env.docker exec app php artisan <command>`
+- Stop: `docker compose --env-file .env.docker down` (add `-v` to wipe the database)
+
 ### Scheduler (required for maintenance jobs)
 
 Maintenance jobs (log clean-up, DB backup, security scan) are scheduled in [routes/console.php](routes/console.php). Locally run `php artisan schedule:work`; on a server add:
