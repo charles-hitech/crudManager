@@ -6,6 +6,8 @@ use App\Http\Controllers\Controller;
 use App\Models\User;
 use App\Support\AttemptLimiter;
 use App\Support\LoginAlerts;
+use App\Support\LoginBlocklist;
+use App\Support\LoginProtection;
 use App\Support\LoginThrottle;
 use App\Support\TwoFactor;
 use Illuminate\Http\Request;
@@ -43,6 +45,14 @@ class AuthController extends Controller
             ->with('login_lock', $seconds);
     }
 
+    /** The wrong attempt that reaches the permanent-block number blocks the IP: this very response is already the 403. */
+    private function abortIfBlocked(string $ip): void
+    {
+        if (LoginBlocklist::isBlocked($ip)) {
+            abort(403, 'Your IP address is blocked.');
+        }
+    }
+
     public function login(Request $request)
     {
         $ip = (string) $request->ip();
@@ -68,8 +78,10 @@ class AuthController extends Controller
         // Unknown user and wrong password are indistinguishable to the caller (and both count as a wrong attempt).
         if (! $user || ! Hash::check($password, $user->password)) {
             LoginAlerts::failed($ip, $user, 'password', $login);
-            if ($lock = LoginThrottle::fail($ip)) {
-                app(ActivityLogger::class)->warning("Login locked: IP {$ip} blocked for {$lock}s after ".LoginThrottle::MAX_ATTEMPTS.' failed attempts', 'auth');
+            $lock = LoginThrottle::fail($ip);
+            $this->abortIfBlocked($ip);
+            if ($lock) {
+                app(ActivityLogger::class)->warning("Login locked: IP {$ip} blocked for {$lock}s after ".LoginProtection::lockAfter().' failed attempts', 'auth');
                 LoginAlerts::locked($ip, $lock);
 
                 return $this->lockedResponse($lock);
@@ -88,7 +100,9 @@ class AuthController extends Controller
         if (! $user->ipAllowed($ip)) {
             app(ActivityLogger::class)->warning("Login refused: \"{$user->username}\" is not allowed from IP {$ip} (IP whitelist)", 'auth');
             LoginAlerts::failed($ip, $user, 'ip');
-            if ($lock = LoginThrottle::fail($ip)) {
+            $lock = LoginThrottle::fail($ip);
+            $this->abortIfBlocked($ip);
+            if ($lock) {
                 LoginAlerts::locked($ip, $lock);
 
                 return $this->lockedResponse($lock);
@@ -168,7 +182,9 @@ class AuthController extends Controller
 
         if (! TwoFactor::check($user, (string) $request->input('code'))) {
             LoginAlerts::failed($ip, $user, '2fa');
-            if ($lock = LoginThrottle::fail($ip)) {
+            $lock = LoginThrottle::fail($ip);
+            $this->abortIfBlocked($ip);
+            if ($lock) {
                 app(ActivityLogger::class)->warning("Two-factor locked: IP {$ip} blocked for {$lock}s after too many wrong codes", 'auth');
                 LoginAlerts::locked($ip, $lock);
                 $request->session()->forget(self::PENDING_KEY);

@@ -62,6 +62,8 @@ final class LoginAlerts
     public static function failed(string $ip, ?User $user, string $step, ?string $typed = null): void
     {
         $masked = (! $user && $step === 'password') ? self::maskTyped($typed) : null;
+        // History for Login Security (attempt number = this wrong attempt in the consecutive run; the throttle counts it right after).
+        LoginSecurityLog::record('failed', $ip, ['step' => $step, 'typed' => $user ? $user->username : $masked, 'user_id' => $user?->id, 'attempt_no' => LoginThrottle::consecutive($ip) + 1]);
         // Every wrong attempt goes to the activity log (the lockout caps how many one IP can make). The "ip" step is already
         // logged by the login controller as "Login refused". A typed name is stored only when it is a real user or a masked, username-like text.
         if ($step !== 'ip') {
@@ -111,11 +113,22 @@ final class LoginAlerts
 
     public static function locked(string $ip, int $seconds): void
     {
+        LoginSecurityLog::record('locked', $ip, ['lock_seconds' => $seconds, 'attempt_no' => LoginThrottle::consecutive($ip)]);
         try {
             if (! Cache::add('push.loginlock.'.sha1($ip), 1, self::THROTTLE_SECONDS)) {
                 return;
             }
-            PushNotifier::notify('login_locked', null, 'Sign-in locked', "IP {$ip} was blocked for {$seconds} seconds after ".LoginThrottle::MAX_ATTEMPTS.' wrong attempts.', '/logs?category=auth');
+            PushNotifier::notify('login_locked', null, 'Sign-in locked', "IP {$ip} was locked for {$seconds} seconds after ".LoginProtection::lockAfter().' wrong attempts.', '/settings/login-security', 'critical');
+        } catch (\Throwable) {
+        }
+    }
+
+    /** An IP was blocked permanently (403 on every page until an admin unblocks it in Login Security). Always alerts, critical. */
+    public static function blocked(string $ip, int $attempts): void
+    {
+        try {
+            PushNotifier::notify('login_blocked', null, 'IP blocked permanently', "IP {$ip} was blocked after {$attempts} consecutive unauthorized sign-in attempts. Unblock it in Login Security.", '/settings/login-security', 'critical');
+            app(\Modules\Core\Services\ActivityLogger::class)->warning("Login blocked: IP {$ip} blocked permanently after {$attempts} consecutive unauthorized attempts", 'auth');
         } catch (\Throwable) {
         }
     }

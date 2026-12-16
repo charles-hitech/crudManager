@@ -60,7 +60,7 @@ const GROUPS = [
     { key: 'jobs', title: 'Jobs & sync', icon: 'bi-arrow-repeat', keys: ['cron_failed', 'sync_result', 'shopify_version'] },
     { key: 'system', title: 'System & integrations', icon: 'bi-cone-striped', keys: ['system', 'backup', 'api_failed', 'queue_failed'] },
     { key: 'access', title: 'Users & roles', icon: 'bi-people', keys: ['user_changes'] },
-    { key: 'security', title: 'Security', icon: 'bi-shield-lock', keys: ['login_locked', 'login_failed', 'pin_failed', 'security_scan'] },
+    { key: 'security', title: 'Security', icon: 'bi-shield-lock', keys: ['login_locked', 'login_blocked', 'login_failed', 'pin_failed', 'security_scan'] },
     { key: 'database', title: 'Database', icon: 'bi-database', keys: ['db_changes', 'db_error'] },
 ];
 const eventGroups = computed(() => {

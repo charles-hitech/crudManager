@@ -26,7 +26,7 @@ final class PushSettings
 
     /** Level of each event until the admin changes it. */
     public const EVENT_LEVELS = [
-        'cron_failed' => 'critical', 'db_error' => 'critical', 'db_changes' => 'critical', 'login_locked' => 'critical', 'security_scan' => 'critical', 'system' => 'critical',
+        'cron_failed' => 'critical', 'db_error' => 'critical', 'db_changes' => 'critical', 'login_locked' => 'critical', 'login_blocked' => 'critical', 'security_scan' => 'critical', 'system' => 'critical',
         'sync_result' => 'high', 'backup' => 'high', 'api_failed' => 'high', 'queue_failed' => 'high', 'pin_failed' => 'high', 'shopify_version' => 'high',
         'login_failed' => 'high', 'user_changes' => 'normal',
     ];
@@ -37,7 +37,8 @@ final class PushSettings
         'sync_result' => ['Sync failed / recovered', 'A sync job run failed (at most one push per job every 15 minutes), and when it works again.'],
         'shopify_version' => ['Shopify version alert', 'The Shopify API version is ending, retired, or a newer one is available.'],
         'system' => ['System down / database unlocked', 'The whole system is put in maintenance, or migrations / database tools are unlocked.'],
-        'login_locked' => ['Login locked (brute force)', 'An IP address is locked after 5 wrong sign-in attempts.'],
+        'login_locked' => ['Login locked (brute force)', 'An IP address is locked for 60 seconds after too many wrong sign-in attempts (the number is set in Settings > General > Login protection).'],
+        'login_blocked' => ['IP blocked permanently', 'An IP address is blocked for good (403 on every page) after too many consecutive wrong sign-in attempts. Unblock it in Login Security.'],
         'login_failed' => ['Failed / unauthorized sign-in', 'A wrong password, unknown user, blocked IP or wrong 2FA code (at most one push per IP every 15 minutes).'],
         'db_changes' => ['Database changes', 'A table or column is dropped, emptied or renamed, rows are deleted, a database process is killed, or a migration run fails.'],
         'db_error' => ['Database errors', 'Lock wait timeout, deadlock, too many connections or lost connection (at most one push per error type every 30 minutes). Cannot be sent when the database is completely down.'],
