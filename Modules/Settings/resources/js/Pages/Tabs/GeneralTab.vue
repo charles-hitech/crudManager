@@ -48,7 +48,14 @@ const form = useForm({
     allow_ip_restriction: props.general?.allow_ip_restriction ?? true,
     // Request limits per minute and IP (super admin): blank = built-in default.
     ...Object.fromEntries((props.general?.request_limits ?? []).map((l) => [l.key, String(l.value)])),
+    // Login protection (super admin, global): lock + critical alert after N wrong sign-ins, permanent IP block after M (0 = never).
+    login_lock_after: String(props.general?.login_protection?.lock_after ?? 5),
+    login_block_after: String(props.general?.login_protection?.block_after ?? 10),
+    login_block_private: !!props.general?.login_protection?.block_private,
 });
+const lpLockBad = computed(() => { const n = Number(form.login_lock_after); return !(Number.isInteger(n) && n >= 2 && n <= 50); });
+const lpBlockBad = computed(() => { const n = Number(form.login_block_after); return !(Number.isInteger(n) && n >= 0 && n <= 500 && (n === 0 || n > Number(form.login_lock_after))); });
+const lpErrors = computed(() => !!(form.errors?.login_lock_after || form.errors?.login_block_after));
 
 // The logo currently stored for the chosen scope (the company view shows the effective one, own or inherited).
 const shownLogo = computed(() => (scope.value === 'global' ? props.generalGlobal?.logo_url : props.general?.logo_url) ?? null);
@@ -500,6 +507,62 @@ function submit() {
                     <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mt-2">
                         <small class="text-muted">Too low a number can lock people out. Applies within seconds of saving.</small>
                         <button v-if="canWrite && limitsCustom" type="button" class="btn btn-link btn-sm p-0 text-decoration-none" @click="resetAllLimits"><i class="bi bi-arrow-counterclockwise me-1"></i>Reset all to defaults</button>
+                    </div>
+                </div>
+
+                <!-- Login protection (global, super admin): lock after N wrong sign-ins, block the IP for good after M -->
+                <div v-if="canGlobal && general?.login_protection" :class="['gs-card', { open: open['login'] || lpErrors }]">
+                    <div class="gs-head" @click="tog('login', $event)">
+                        <span class="gs-icon"><i class="bi bi-shield-exclamation"></i></span>
+                        <h5>Login protection</h5>
+                        <span :class="['gs-pill', general.login_protection.blocked_count ? 'ok' : 'muted']">{{ general.login_protection.blocked_count }} blocked IP{{ general.login_protection.blocked_count === 1 ? '' : 's' }}</span>
+                        <span class="gs-pill muted">Global, all companies</span>
+                    </div>
+                    <div class="rl-info">
+                        <div><i class="bi bi-bell"></i> Consecutive unauthorized sign-ins from one IP (wrong password, unknown user, wrong 2FA code). A successful sign-in resets the count.</div>
+                        <div><i class="bi bi-lock"></i> At the first number: the IP is locked for 60 seconds and a <strong>critical</strong> alert is sent. A single wrong attempt sends no alert.</div>
+                        <div><i class="bi bi-slash-circle"></i> At the second number: the IP is blacklisted permanently (403 on every page) until you unblock it below. Private / local IPs are never auto-blocked.</div>
+                    </div>
+                    <div class="rl-row">
+                        <span class="rl-ico"><i class="bi bi-lock"></i></span>
+                        <div class="rl-text">
+                            <div class="fw-semibold">Lock and critical alert after</div>
+                            <div v-if="lpLockBad || form.errors.login_lock_after" class="text-danger small">{{ form.errors.login_lock_after || 'Use a number from 2 to 50.' }}</div>
+                        </div>
+                        <div class="rl-input">
+                            <div class="input-group input-group-sm">
+                                <input id="login_lock_after" v-model="form.login_lock_after" type="number" min="2" max="50" :class="['form-control', { 'is-invalid': lpLockBad || form.errors.login_lock_after }]" :disabled="!canWrite" aria-label="Lock after attempts" />
+                                <span class="input-group-text">attempts</span>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="rl-row">
+                        <span class="rl-ico"><i class="bi bi-slash-circle"></i></span>
+                        <div class="rl-text">
+                            <div class="fw-semibold">Block IP permanently after</div>
+                            <div class="small text-muted">0 = never block permanently. Must be higher than the lock number.</div>
+                            <div v-if="lpBlockBad || form.errors.login_block_after" class="text-danger small">{{ form.errors.login_block_after || 'Use 0, or a number higher than the lock number.' }}</div>
+                        </div>
+                        <div class="rl-input">
+                            <div class="input-group input-group-sm">
+                                <input id="login_block_after" v-model="form.login_block_after" type="number" min="0" max="500" :class="['form-control', { 'is-invalid': lpBlockBad || form.errors.login_block_after }]" :disabled="!canWrite" aria-label="Block permanently after attempts" />
+                                <span class="input-group-text">attempts</span>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="rl-row">
+                        <span class="rl-ico"><i class="bi bi-pc-display"></i></span>
+                        <div class="rl-text">
+                            <div class="fw-semibold">Also block local / private IPs (for testing)</div>
+                            <div class="small text-muted">Normally 127.0.0.1 and office / LAN addresses (192.168.x.x, 10.x.x.x) are never blocked, so you cannot lock yourself out. Turn this on only to test the permanent block on your own machine.</div>
+                        </div>
+                        <div class="form-check form-switch m-0">
+                            <input id="login_block_private" v-model="form.login_block_private" class="form-check-input" type="checkbox" role="switch" :disabled="!canWrite" />
+                        </div>
+                    </div>
+                    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mt-2">
+                        <small class="text-muted">See every attempt (IP, username, browser), the blocked IPs, block and unblock in one place.</small>
+                        <SmartLink href="/settings/login-security" class="btn btn-sm btn-light"><i class="bi bi-shield-exclamation me-1"></i>Open Login Security</SmartLink>
                     </div>
                 </div>
             </div>

@@ -19,7 +19,7 @@ class MenuAccessService
     public const PLATFORM_ONLY = ['settings-cron', 'settings-log'];
 
     /** Menus only a super admin may open (System Monitor, Menu Management). */
-    public const SUPER_ONLY = ['system-monitor', 'security', 'database-manage', 'menu-manager', 'settings-data-studio', 'settings-socket', 'settings-push', 'settings-ai'];
+    public const SUPER_ONLY = ['system-monitor', 'security', 'login-security', 'database-manage', 'menu-manager', 'settings-data-studio', 'settings-socket', 'settings-push', 'settings-ai'];
 
     /** Menus created from Data Studio (one per data screen) carry this key prefix. They follow the normal role permissions. */
     public const DATA_SCREEN_PREFIX = 'data-';

@@ -105,6 +105,8 @@ class AppSettingsController extends Controller
                 'allow_ip_restriction' => AppSetting::ruleOn('allow_ip_restriction'),
                 // Incoming request limits per minute and IP (4 groups, super admin only).
                 'request_limits' => array_values(RequestLimits::all()),
+                // Login protection: lock after N wrong sign-ins, block the IP for good after M (global, super admin only).
+                'login_protection' => \App\Support\LoginProtection::all() + ['blocked_count' => self::blockedCount()],
                 // Multi-tenancy is hidden unless config('tenancy.visible') (TENANCY_VISIBLE=true).
                 'tenancy_visible' => (bool) config('tenancy.visible'),
                 // Multi-tenancy master switch + companies that currently run on their own database (they block turning it off).
@@ -120,6 +122,15 @@ class AppSettingsController extends Controller
         }
 
         return $props;
+    }
+
+    private static function blockedCount(): int
+    {
+        try {
+            return (int) \Illuminate\Support\Facades\DB::table('blocked_ips')->count();
+        } catch (\Throwable) {
+            return 0;
+        }
     }
 
     /** @return list<string> names of companies that currently use their own database */
@@ -226,6 +237,9 @@ class AppSettingsController extends Controller
             'rl_sensitive' => ['sometimes', 'nullable', 'integer', 'min:'.RequestLimits::MIN, 'max:'.RequestLimits::MAX],
             'rl_monitor' => ['sometimes', 'nullable', 'integer', 'min:'.RequestLimits::MIN, 'max:'.RequestLimits::MAX],
             'rl_general' => ['sometimes', 'nullable', 'integer', 'min:'.RequestLimits::MIN, 'max:'.RequestLimits::MAX],
+            'login_lock_after' => ['sometimes', 'nullable', 'integer', 'min:'.\App\Support\LoginProtection::LOCK_MIN, 'max:'.\App\Support\LoginProtection::LOCK_MAX],
+            'login_block_after' => ['sometimes', 'nullable', 'integer', 'min:0', 'max:'.\App\Support\LoginProtection::BLOCK_MAX],
+            'login_block_private' => ['sometimes', 'boolean'],
             'tenancy_company_ids' => ['sometimes', 'array'],
             'tenancy_company_ids.*' => ['integer', Rule::exists('companies', 'id')->whereNull('deleted_at')],
             'developer_email' => ['nullable', 'string', 'max:1000', function ($attr, $value, $fail) {
@@ -273,6 +287,19 @@ class AppSettingsController extends Controller
                 if (array_key_exists($rlKey, $data)) {
                     $values[$rlKey] = $data[$rlKey] === null || $data[$rlKey] === '' ? '' : (string) $data[$rlKey];
                 }
+            }
+            // Login protection (global). The block number must be higher than the lock number (0 = never block).
+            if ($request->has('login_lock_after') || $request->has('login_block_after')) {
+                $lockAfter = (int) ($data['login_lock_after'] ?? '') ?: \App\Support\LoginProtection::LOCK_DEFAULT;
+                $blockAfter = array_key_exists('login_block_after', $data) && $data['login_block_after'] !== null ? (int) $data['login_block_after'] : \App\Support\LoginProtection::BLOCK_DEFAULT;
+                if ($blockAfter > 0 && $blockAfter <= $lockAfter) {
+                    return back()->withErrors(['login_block_after' => 'Must be higher than the lock number ('.$lockAfter.'), or 0 to never block.']);
+                }
+                $values['login_lock_after'] = (string) $lockAfter;
+                $values['login_block_after'] = (string) $blockAfter;
+            }
+            if ($request->has('login_block_private')) {
+                $values['login_block_private'] = $request->boolean('login_block_private') ? '1' : '0';
             }
             if ($request->has('data_protection_enabled')) {
                 $values['data_protection_enabled'] = $request->boolean('data_protection_enabled') ? '1' : '0';

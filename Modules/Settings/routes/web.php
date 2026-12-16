@@ -8,6 +8,7 @@ use Modules\Settings\Http\Controllers\DataProtectionController;
 use Modules\Settings\Http\Controllers\CrudRecordController;
 use Modules\Settings\Http\Controllers\DashboardWidgetsController;
 use Modules\Settings\Http\Controllers\LaravelLogController;
+use Modules\Settings\Http\Controllers\LoginSecurityController;
 use Modules\Settings\Http\Controllers\MigrateController;
 use Modules\Settings\Http\Controllers\ProcessKillController;
 use Modules\Settings\Http\Controllers\SchemaChangeController;
@@ -122,6 +123,17 @@ Route::middleware(['auth', 'throttle:app-general'])->group(function () {
 
 // Security as its own menu (same page as the System Monitor tab) - menu key "security" (MenuAccessService::SUPER_ONLY).
 Route::middleware(['auth', 'menu:security,read'])->get('/settings/security', [SystemMonitorController::class, 'security']);
+
+// Login Security (unauthorized sign-ins, blocked and trusted IPs) - menu key "login-security" (MenuAccessService::SUPER_ONLY).
+Route::middleware(['auth', 'menu:login-security,read'])->group(function () {
+    Route::get('/settings/login-security', [LoginSecurityController::class, 'index']);
+    Route::middleware(['menu:login-security,write', 'throttle:app-sensitive'])->group(function () {
+        Route::post('/settings/login-security/block', [LoginSecurityController::class, 'block']);
+        Route::post('/settings/login-security/unblock', [LoginSecurityController::class, 'unblock']);
+        Route::post('/settings/login-security/trust', [LoginSecurityController::class, 'trust']);
+        Route::post('/settings/login-security/untrust', [LoginSecurityController::class, 'untrust']);
+    });
+});
 
 // System Monitor (super admin only, view-only) — menu key "system-monitor" (MenuAccessService::SUPER_ONLY).
 Route::middleware(['auth', 'menu:system-monitor,read'])->group(function () {

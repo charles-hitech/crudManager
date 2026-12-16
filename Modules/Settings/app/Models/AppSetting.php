@@ -55,6 +55,8 @@ class AppSetting extends Model
         'backup_remote_enabled', 'backup_remote_driver', 'backup_remote_host', 'backup_remote_port', 'backup_remote_username', 'backup_remote_root', 'backup_remote_ssl', 'backup_remote_passive', 'backup_remote_keep_count', 'backup_remote_keep_days', 'backup_remote_password', 'backup_remote_key',
         // Incoming request limits per minute and IP (super admin only): see App\Support\RequestLimits.
         'rl_login', 'rl_sensitive', 'rl_monitor', 'rl_general',
+        // Login protection (Settings > General): lock after N wrong sign-ins, block the IP for good after M (0 = never), block local IPs too (testing).
+        'login_lock_after', 'login_block_after', 'login_block_private',
     ];
 
     /**

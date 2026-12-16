@@ -76,6 +76,9 @@ Schedule::call(function () {
     }
 })->everyMinute()->name('scheduler-heartbeat');
 
+// Login Security history older than 90 days is deleted.
+Schedule::call(fn () => \App\Support\LoginSecurityLog::prune())->daily()->name('login-security-prune');
+
 // SyncCare Agent as watchdog: while the agent is ON it checks system / security health and sends alerts nobody sent yet.
 Schedule::command('agent:watchdog')->everyMinute()->name('agent-watchdog')->withoutOverlapping(2);
 

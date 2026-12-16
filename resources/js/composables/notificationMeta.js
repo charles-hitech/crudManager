@@ -1,7 +1,7 @@
 // Shared by the bell and the notifications page: one icon per event, and the groups used by the filter.
 export const ICONS = {
     cron_failed: 'bi-exclamation-octagon text-danger', sync_result: 'bi-arrow-repeat text-warning', shopify_version: 'bi-shop text-info',
-    system: 'bi-cone-striped text-warning', login_locked: 'bi-shield-lock text-danger', login_failed: 'bi-shield-exclamation text-warning',
+    system: 'bi-cone-striped text-warning', login_locked: 'bi-shield-lock text-danger', login_blocked: 'bi-slash-circle text-danger', login_failed: 'bi-shield-exclamation text-warning',
     db_changes: 'bi-database-gear text-warning', db_error: 'bi-database-x text-danger', backup: 'bi-hdd text-warning',
     api_failed: 'bi-plug text-danger', queue_failed: 'bi-stack text-danger', user_changes: 'bi-person-gear text-info',
     pin_failed: 'bi-key text-danger', '2fa_required': 'bi-shield-lock text-primary', new_login: 'bi-person-exclamation text-warning', security_scan: 'bi-bug text-danger', custom: 'bi-megaphone text-primary',

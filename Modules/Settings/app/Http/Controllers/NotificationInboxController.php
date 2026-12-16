@@ -14,7 +14,7 @@ class NotificationInboxController extends Controller
     public const GROUPS = [
         'jobs' => ['Jobs & sync', ['cron_failed', 'sync_result', 'shopify_version']],
         'system' => ['System & integrations', ['system', 'backup', 'api_failed', 'queue_failed']],
-        'security' => ['Security', ['login_locked', 'login_failed', 'pin_failed', 'security_scan', '2fa_required', 'new_login']],
+        'security' => ['Security', ['login_locked', 'login_blocked', 'login_failed', 'pin_failed', 'security_scan', '2fa_required', 'new_login']],
         'database' => ['Database', ['db_changes', 'db_error']],
         'access' => ['Users & roles', ['user_changes']],
     ];

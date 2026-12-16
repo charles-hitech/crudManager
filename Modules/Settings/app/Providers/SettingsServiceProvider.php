@@ -65,7 +65,7 @@ class SettingsServiceProvider extends ServiceProvider
      */
     protected function registerCommands(): void
     {
-        $this->commands([\Modules\Settings\Console\Commands\EncryptColumnsCommand::class]);
+        $this->commands([\Modules\Settings\Console\Commands\EncryptColumnsCommand::class, \Modules\Settings\Console\Commands\UnblockLoginIpCommand::class]);
     }
 
     /**
