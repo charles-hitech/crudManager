@@ -20,7 +20,7 @@ class MenuManagementDatabaseSeeder extends Seeder
     private const ITEMS = [
         ['dashboard', 'Dashboard', 'speedometer2', '/', 'Dashboard', 10, null],
         ['logs', 'Audit Log', 'journal-text', '/logs', 'Logs', 110, null],
-        ['settings', 'Integration Setting', 'gear', '/settings', 'Setting', 150, null],
+        ['settings', 'Settings', 'gear', '/settings', 'Setting', 150, null],
         ['roles', 'Roles', 'shield-lock', '/roles', 'Admin', 160, null],
         ['users', 'Users', 'people', '/users', 'Admin', 170, null],
         ['mode-switch', 'Mode Management', 'toggles', '/mode', 'Admin', 180, null],
@@ -31,9 +31,9 @@ class MenuManagementDatabaseSeeder extends Seeder
     private const NOT_FOR_COMPANIES = ['companies', 'system-monitor', 'security', 'database-manage'];
 
     private const DESCRIPTIONS = [
-        'dashboard' => 'Overview of sync health and recent activity',
+        'dashboard' => 'Overview of users, companies and recent activity',
         'logs' => 'Complete audit trail of system actions',
-        'settings' => 'API credentials and sync options',
+        'settings' => 'Application settings',
         'roles' => 'Roles and what each can access',
         'users' => 'User accounts and their roles',
         'mode-switch' => 'Switch between Demo and Live mode',

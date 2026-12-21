@@ -40,3 +40,14 @@ const go = (p) => {
         <div class="text-center"><small class="text-muted">Page {{ page }} of {{ totalPages }} ({{ total }} total records)</small></div>
     </div>
 </template>
+
+<style>
+/* Phones: one clean row  [‹ Previous]  2 / 6  [Next ›]  (page numbers are dropped, the count sits below) */
+@media (max-width: 767.98px) {
+    .mon-page .pagination, .page-content .pagination.pagination-sm { flex-wrap: nowrap !important; align-items: center; justify-content: space-between !important; gap: 8px; }
+    .pagination-sm .page-item:not(.active):not(:has(.page-nav)) { display: none; }
+    .pagination-sm .page-item .page-link { border-radius: 10px !important; border: 1px solid rgba(100,116,139,.25); height: 34px; display: inline-flex; align-items: center; justify-content: center; gap: 4px; padding: 0 14px; font-size: .8rem; font-weight: 600; background: var(--card-bg, #fff); }
+    .pagination-sm .page-item.active .page-link { min-width: 44px; padding: 0 10px; background: rgb(var(--accent-rgb, 5,150,105)); border-color: rgb(var(--accent-rgb, 5,150,105)); color: #fff; }
+    .pagination-sm .page-item.disabled .page-link { opacity: .45; background: rgba(100,116,139,.08); }
+}
+</style>

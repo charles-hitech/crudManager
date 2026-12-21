@@ -40,7 +40,6 @@ class SyncCoreServiceProvider extends ServiceProvider
      */
     protected function registerCommands(): void
     {
-        // The ERPLY pull commands (sync:*-pull) were removed together with the ERPLY module.
     }
 
     /**

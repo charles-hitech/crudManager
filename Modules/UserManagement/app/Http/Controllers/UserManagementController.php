@@ -74,6 +74,7 @@ class UserManagementController extends Controller
                 'role_is_super' => (bool) $u->roleModel?->is_super,
                 'is_active' => (bool) $u->is_active,
                 'last_login_at' => $u->last_login_at ? $u->last_login_at->format('d M Y h:i A') : null,
+                'last_login_ts' => $u->last_login_at?->timestamp,
                 'created_at' => $u->created_at ? $u->created_at->format('d M Y h:i A') : null,
                 'created_by_name' => $u->createdBy?->name,
                 // Only shown when it differs from creation (never edited = no "updated" line).
@@ -269,7 +270,7 @@ class UserManagementController extends Controller
         $data = $request->validate([
             'name' => ['required', 'string', 'max:150'],
             'username' => ['required', 'string', 'max:50', 'regex:/^[A-Za-z0-9._-]+$/', Rule::unique('users', 'username')],
-            'email' => ['required', 'email', 'max:255', Rule::unique('users', 'email')],
+            'email' => ['nullable', 'email', 'max:255', Rule::unique('users', 'email')],
             'password' => ['required', 'string', 'min:8', 'confirmed'],
             'allowed_ips' => ['nullable', 'string', 'max:5000'],
             'can_use_master_pin' => ['nullable', 'boolean'],
@@ -359,7 +360,7 @@ class UserManagementController extends Controller
         $data = $request->validate([
             'name' => ['required', 'string', 'max:150'],
             'username' => ['required', 'string', 'max:50', 'regex:/^[A-Za-z0-9._-]+$/', Rule::unique('users', 'username')->ignore($existing->id)],
-            'email' => ['required', 'email', 'max:255', Rule::unique('users', 'email')->ignore($existing->id)],
+            'email' => ['nullable', 'email', 'max:255', Rule::unique('users', 'email')->ignore($existing->id)],
             'password' => ['nullable', 'string', 'min:8', 'confirmed'],
             'allowed_ips' => ['nullable', 'string', 'max:5000'],
             'can_use_master_pin' => ['nullable', 'boolean'],

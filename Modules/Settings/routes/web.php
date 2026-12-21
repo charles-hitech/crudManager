@@ -8,7 +8,6 @@ use Modules\Settings\Http\Controllers\DataProtectionController;
 use Modules\Settings\Http\Controllers\CrudRecordController;
 use Modules\Settings\Http\Controllers\DashboardWidgetsController;
 use Modules\Settings\Http\Controllers\LaravelLogController;
-use Modules\Settings\Http\Controllers\LoginSecurityController;
 use Modules\Settings\Http\Controllers\MigrateController;
 use Modules\Settings\Http\Controllers\ProcessKillController;
 use Modules\Settings\Http\Controllers\SchemaChangeController;
@@ -19,16 +18,14 @@ use Modules\Settings\Http\Controllers\SettingsController;
 use Modules\Settings\Http\Controllers\SystemMonitorController;
 use Modules\Settings\Http\Controllers\WorkflowController;
 
-// The Integration Setting tab (ERPLY + Shopify) was removed: /settings opens the General tab.
-Route::middleware(['auth', 'menu:settings,read'])->group(function () {
-    Route::get('/settings', fn () => redirect('/settings/general'));
-});
+// /settings has no page of its own any more: the first tab (General) opens.
+Route::middleware('auth')->get('/settings', fn () => redirect('/settings/general'));
 
 // Cron Jobs tab — menu key "settings-cron" (managed in Menu Manager).
 Route::middleware(['auth', 'menu:settings-cron,read'])->group(function () {
     Route::get('/settings/cron', [CronController::class, 'index']);
     Route::post('/settings/cron', [CronController::class, 'save'])->middleware('menu:settings-cron,write');
-    Route::post('/settings/cron/key', [CronController::class, 'saveKey'])->middleware('menu:settings-cron,write');
+    Route::post('/settings/cron/key', [CronController::class, 'saveKey'])->middleware(['menu:settings-cron,write', 'master.pin']);
     Route::post('/settings/cron/jobs', [CronController::class, 'store'])->middleware('menu:settings-cron,write');
     Route::delete('/settings/cron/jobs/{key}', [CronController::class, 'destroy'])->middleware(['menu:settings-cron,write', 'master.pin']);
 });
@@ -46,6 +43,7 @@ Route::middleware(['auth', 'menu:settings-dashboard,read'])->group(function () {
     Route::post('/settings/dashboard-widgets/custom', [DashboardWidgetsController::class, 'storeCustom'])->middleware('menu:settings-dashboard,write');
     Route::put('/settings/dashboard-widgets/custom/{id}', [DashboardWidgetsController::class, 'updateCustom'])->middleware('menu:settings-dashboard,write');
     Route::delete('/settings/dashboard-widgets/custom/{id}', [DashboardWidgetsController::class, 'destroyCustom'])->middleware('menu:settings-dashboard,write');
+    Route::post('/settings/dashboard-widgets/style', [DashboardWidgetsController::class, 'saveStyle'])->middleware('menu:settings-dashboard,write');
     Route::post('/settings/dashboard-widgets/reset', [DashboardWidgetsController::class, 'reset'])->middleware('menu:settings-dashboard,write');
 });
 
@@ -62,15 +60,27 @@ Route::middleware(['auth', 'menu:settings-socket,read'])->group(function () {
 // General Setting tab — menu key "settings-general".
 Route::middleware(['auth', 'menu:settings-general,read'])->group(function () {
     Route::get('/settings/general', [AppSettingsController::class, 'general']);
-    Route::post('/settings/general', [AppSettingsController::class, 'saveGeneral'])->middleware('menu:settings-general,write');
-    Route::post('/settings/general/reset', [AppSettingsController::class, 'resetGeneral'])->middleware('menu:settings-general,write');
+    Route::post('/settings/general', [AppSettingsController::class, 'saveGeneral'])->middleware(['menu:settings-general,write', 'master.pin']);
+    Route::post('/settings/general/reset', [AppSettingsController::class, 'resetGeneral'])->middleware(['menu:settings-general,write', 'master.pin']);
+});
+
+// Login Security menu (super admin only, MenuAccessService::SUPER_ONLY): every unauthorized attempt, the IP blacklist, block / unblock.
+Route::middleware(['auth', 'menu:login-security,read'])->group(function () {
+    Route::get('/settings/login-security', [\Modules\Settings\Http\Controllers\LoginSecurityController::class, 'index']);
+    Route::middleware(['menu:login-security,write', 'throttle:app-sensitive'])->group(function () {
+        Route::post('/settings/login-security/policy', [\Modules\Settings\Http\Controllers\LoginSecurityController::class, 'savePolicy'])->middleware('master.pin');
+        Route::post('/settings/blocked-ips', [\Modules\Settings\Http\Controllers\BlockedIpController::class, 'store']);
+        Route::delete('/settings/blocked-ips', [\Modules\Settings\Http\Controllers\BlockedIpController::class, 'destroy'])->middleware('master.pin');
+        Route::post('/settings/trusted-ips', [\Modules\Settings\Http\Controllers\BlockedIpController::class, 'trust'])->middleware('master.pin');
+        Route::delete('/settings/trusted-ips', [\Modules\Settings\Http\Controllers\BlockedIpController::class, 'untrust']);
+    });
 });
 
 // Email settings sit beside the application settings on the General tab (menu key "settings-general").
 Route::middleware(['auth', 'menu:settings-general,read'])->group(function () {
     Route::get('/settings/email', fn () => redirect('/settings/general'));
-    Route::post('/settings/email', [AppSettingsController::class, 'saveEmail'])->middleware('menu:settings-general,write');
-    Route::post('/settings/email/reset', [AppSettingsController::class, 'resetEmail'])->middleware('menu:settings-general,write');
+    Route::post('/settings/email', [AppSettingsController::class, 'saveEmail'])->middleware(['menu:settings-general,write', 'master.pin']);
+    Route::post('/settings/email/reset', [AppSettingsController::class, 'resetEmail'])->middleware(['menu:settings-general,write', 'master.pin']);
     Route::post('/settings/email/test', [AppSettingsController::class, 'testEmail'])->middleware('menu:settings-general,write');
     Route::post('/settings/alert/test', [AppSettingsController::class, 'testAlert'])->middleware('menu:settings-general,write');
 });
@@ -123,17 +133,6 @@ Route::middleware(['auth', 'throttle:app-general'])->group(function () {
 
 // Security as its own menu (same page as the System Monitor tab) - menu key "security" (MenuAccessService::SUPER_ONLY).
 Route::middleware(['auth', 'menu:security,read'])->get('/settings/security', [SystemMonitorController::class, 'security']);
-
-// Login Security (unauthorized sign-ins, blocked and trusted IPs) - menu key "login-security" (MenuAccessService::SUPER_ONLY).
-Route::middleware(['auth', 'menu:login-security,read'])->group(function () {
-    Route::get('/settings/login-security', [LoginSecurityController::class, 'index']);
-    Route::middleware(['menu:login-security,write', 'throttle:app-sensitive'])->group(function () {
-        Route::post('/settings/login-security/block', [LoginSecurityController::class, 'block']);
-        Route::post('/settings/login-security/unblock', [LoginSecurityController::class, 'unblock']);
-        Route::post('/settings/login-security/trust', [LoginSecurityController::class, 'trust']);
-        Route::post('/settings/login-security/untrust', [LoginSecurityController::class, 'untrust']);
-    });
-});
 
 // System Monitor (super admin only, view-only) — menu key "system-monitor" (MenuAccessService::SUPER_ONLY).
 Route::middleware(['auth', 'menu:system-monitor,read'])->group(function () {
@@ -239,7 +238,7 @@ Route::middleware(['auth', 'menu:settings-data-studio,read'])->group(function ()
 });
 
 // The screens a saved widget makes: menu key "data-<slug>", granted per role in Roles & Permissions.
-// CrudRecordController checks read access (list / view / lookup) or write access (add, edit, delete, status, sync) itself.
+// CrudRecordController checks read access (list / view / lookup) or write access (add, edit, delete, status) itself.
 Route::middleware(['auth'])->group(function () {
     Route::get('/settings/data/{slug}', [CrudRecordController::class, 'show']);
     Route::get('/settings/data/{slug}/list', [CrudRecordController::class, 'list'])->middleware('throttle:app-monitor');

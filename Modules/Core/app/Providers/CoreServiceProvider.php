@@ -19,7 +19,6 @@ use RecursiveIteratorIterator;
 
 class CoreServiceProvider extends ServiceProvider
 {
-
     protected string $name = 'Core';
 
     protected string $nameLower = 'core';
@@ -157,7 +156,6 @@ class CoreServiceProvider extends ServiceProvider
         $this->publishes([$sourcePath => $viewPath], ['views', $this->nameLower.'-module-views']);
 
         $this->loadViewsFrom(array_merge($this->getPublishableViewPaths(), [$sourcePath]), $this->nameLower);
-
     }
 
     /**

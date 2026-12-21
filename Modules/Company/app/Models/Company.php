@@ -33,11 +33,11 @@ class Company extends Model
         return $this->belongsToMany(User::class, 'company_user');
     }
 
-    /** Tables whose live rows block deleting a company (company_id based). */
+    /** Tables whose live rows block deleting a company (company_id based). Add company-scoped data tables here. */
     private const DATA_TABLES = [
     ];
 
-    /** What still depends on this company (users, synced data), or null when nothing does. */
+    /** What still depends on this company (users and any DATA_TABLES rows), or null when nothing does. */
     public function activeChildren(): ?string
     {
         $found = [];

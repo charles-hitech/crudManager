@@ -39,6 +39,7 @@ class HandleInertiaRequests extends Middleware
                 'avatar' => $user->avatar_url,
                 'canSettings' => Gate::allows('menu-read', 'settings'),
                 'canAccent' => $user->isSuperAdmin(),
+                'isSuper' => $user->isSuperAdmin(),
                 'canMaintenance' => $user->canManageMaintenance(),
             ] : null,
 
@@ -102,6 +103,8 @@ class HandleInertiaRequests extends Middleware
                 'logo' => BrandImage::url(AppSetting::get('app_logo')) ?: '/assets/img/synccare-icon-64.png',
                 'customName' => (bool) AppSetting::get('app_name'),
                 'version' => AppSetting::version(),
+                // Inspect / DevTools blocked: the client also removes the framework markers technology-detect tools look for.
+                'guard' => ! AppSetting::inspectAllowed(),
             ],
 
             'flash' => fn () => [

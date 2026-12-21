@@ -2,74 +2,97 @@
 
 namespace App\Support;
 
-/** Time-based one-time passwords (RFC 6238: HMAC-SHA1, 6 digits, 30 second steps) with base32 secrets. */
+/**
+ * TOTP (RFC 6238, SHA-1, 6 digits, 30 s) for two-factor sign-in. Secrets are plain base32, so they stay
+ * compatible with every authenticator app and with secrets stored by the former library.
+ */
 final class Totp
 {
     private const ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
 
     public const PERIOD = 30;
 
+    public const DIGITS = 6;
+
+    /** Random base32 secret of $length characters (32 = 160 bits). */
     public static function generateSecret(int $length = 32): string
     {
-        $out = '';
+        $secret = '';
         for ($i = 0; $i < $length; $i++) {
-            $out .= self::ALPHABET[random_int(0, 31)];
+            $secret .= self::ALPHABET[random_int(0, 31)];
         }
 
-        return $out;
+        return $secret;
     }
 
-    public static function base32Decode(string $s): string
+    /** The otpauth:// link authenticator apps read from the QR code. */
+    public static function otpUrl(string $issuer, string $account, string $secret): string
     {
-        $s = strtoupper(preg_replace('/[^A-Za-z2-7]/', '', $s));
-        $bits = '';
-        foreach (str_split($s) as $c) {
-            $bits .= str_pad(decbin((int) strpos(self::ALPHABET, $c)), 5, '0', STR_PAD_LEFT);
-        }
-        $bytes = '';
-        foreach (str_split($bits, 8) as $byte) {
-            if (strlen($byte) === 8) {
-                $bytes .= chr(bindec($byte));
-            }
-        }
-
-        return $bytes;
+        return 'otpauth://totp/'.rawurlencode($issuer).':'.rawurlencode($account)
+            .'?secret='.$secret.'&issuer='.rawurlencode($issuer).'&algorithm=SHA1&digits='.self::DIGITS.'&period='.self::PERIOD;
     }
 
-    public static function step(?int $time = null): int
+    public static function timeStep(?int $time = null): int
     {
         return intdiv($time ?? time(), self::PERIOD);
     }
 
-    /** The six-digit code for one time step. */
+    /** The code for a time step (counter). */
     public static function code(string $secret, int $step): string
     {
-        $hash = hash_hmac('sha1', pack('J', $step), self::base32Decode($secret), true);
-        $o = ord($hash[19]) & 0x0F;
-        $n = ((ord($hash[$o]) & 0x7F) << 24) | (ord($hash[$o + 1]) << 16) | (ord($hash[$o + 2]) << 8) | ord($hash[$o + 3]);
+        $key = self::base32Decode($secret);
+        $hash = hash_hmac('sha1', pack('J', $step), $key, true);
+        $offset = ord($hash[19]) & 0x0F;
+        $value = unpack('N', substr($hash, $offset, 4))[1] & 0x7FFFFFFF;
 
-        return str_pad((string) ($n % 1000000), 6, '0', STR_PAD_LEFT);
+        return str_pad((string) ($value % 10 ** self::DIGITS), self::DIGITS, '0', STR_PAD_LEFT);
+    }
+
+    public static function currentCode(string $secret, ?int $time = null): string
+    {
+        return self::code($secret, self::timeStep($time));
     }
 
     /**
-     * The matching time step when $code is valid within +-$window steps and the step is newer than $after, else null.
-     * Passing the last accepted step as $after refuses a replayed code.
+     * The time step $code belongs to, or false. Looks $window steps either side of now, never at or before
+     * $lastStep, so one code cannot be used twice.
      */
-    public static function verify(string $secret, string $code, int $after = 0, int $window = 1, ?int $time = null): ?int
+    public static function verifyNewer(string $secret, string $code, int $lastStep = 0, int $window = 1, ?int $time = null): int|false
     {
-        $now = self::step($time);
-        $found = null;
-        for ($s = $now - $window; $s <= $now + $window; $s++) {
-            if (hash_equals(self::code($secret, $s), $code) && $s > $after) {
-                $found = $s;
+        if (strlen($code) !== self::DIGITS || ! ctype_digit($code) || strlen($secret) < 8) {
+            return false;
+        }
+
+        $now = self::timeStep($time);
+        $found = false;
+        for ($step = max($lastStep + 1, $now - $window); $step <= $now + $window; $step++) {
+            // no early exit: every step is compared, so timing does not reveal which one matched
+            if (hash_equals(self::code($secret, $step), $code) && $found === false) {
+                $found = $step;
             }
         }
 
         return $found;
     }
 
-    public static function url(string $issuer, string $account, string $secret): string
+    public static function base32Decode(string $text): string
     {
-        return 'otpauth://totp/'.rawurlencode($issuer).':'.rawurlencode($account).'?secret='.$secret.'&issuer='.rawurlencode($issuer);
+        $text = rtrim(strtoupper(str_replace(' ', '', $text)), '=');
+        if ($text === '' || strspn($text, self::ALPHABET) !== strlen($text)) {
+            throw new \InvalidArgumentException('Invalid base32 secret.');
+        }
+
+        $bits = '';
+        foreach (str_split($text) as $char) {
+            $bits .= str_pad(decbin(strpos(self::ALPHABET, $char)), 5, '0', STR_PAD_LEFT);
+        }
+        $out = '';
+        foreach (str_split($bits, 8) as $byte) {
+            if (strlen($byte) === 8) {
+                $out .= chr(bindec($byte));
+            }
+        }
+
+        return $out;
     }
 }

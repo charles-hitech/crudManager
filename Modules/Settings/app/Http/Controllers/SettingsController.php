@@ -8,10 +8,7 @@ use Illuminate\Support\Facades\Gate;
 use Inertia\Inertia;
 use Modules\Core\Services\ModeManager;
 
-/**
- * Settings page shell. The Integration Setting tab (ERPLY + Shopify connections) was removed together with those
- * modules; /settings now opens the General tab.
- */
+/** Renders the Settings page; each tab (General, Email, Cron, Socket, Notifications, AI) has its own controller for the data it shows. */
 class SettingsController extends Controller
 {
     public function index(Request $request, ModeManager $modeManager, string $tab = 'general')
@@ -22,8 +19,7 @@ class SettingsController extends Controller
             'canWriteGeneral' => Gate::allows('menu-write', 'settings-general'),
             'canWriteEmail' => Gate::allows('menu-write', 'settings-general'),
             'userEmail' => $request->user()?->email,
-            'settings' => (object) [],
-            'canWrite' => Gate::allows('menu-write', 'settings'),
+            'canWrite' => Gate::allows('menu-write', 'settings-cron'),
         ]);
     }
 }

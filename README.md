@@ -1,6 +1,6 @@
-# SyncCare
+# Crud Manager
 
-A Laravel 12 application (organised as modules under [Modules/](Modules/)) for multi-company administration: users and roles, companies (each with its own database), menus, modes, dashboard and analytics, logs, and system settings. The former ERPLY and Shopify integrations have been removed.
+A Laravel 12 application (organised as modules under [Modules/](Modules/)) for multi-company administration: users and roles, companies (each with its own database), menus, modes, dashboard and analytics, logs, and system settings.
 
 Stack: Laravel 12, PHP 8.2, MySQL, Vue 3 + Inertia + Vite + Tailwind.
 ## Modules
@@ -20,8 +20,8 @@ Pick **one** of the two ways. Option A (Docker) needs nothing installed except D
    ```
 2. **Get the code** and open a terminal (Git Bash, WSL, or PowerShell) in the project folder:
    ```bash
-   git clone <repo-url> syncCare
-   cd syncCare
+   git clone <repo-url> crudManager
+   cd crudManager
    ```
 3. **Free the ports** `8000` (app), `8080` (websocket) and `3307` (MySQL). Stop anything else using them.
 4. **Start everything with one command:**
@@ -59,8 +59,8 @@ Requirements: PHP ^8.2 (`pdo_mysql`, `mbstring`, `openssl`, `curl`, `zip`), Comp
 
 1. Clone and install dependencies:
    ```bash
-   git clone <repo-url> syncCare
-   cd syncCare
+   git clone <repo-url> crudManager
+   cd crudManager
    composer install
    npm install
    ```
@@ -146,7 +146,7 @@ System super admin + master PIN, only while the migrations switch is on. The UI 
 - **Local** (`SCHEMA_WRITE_FILES` true, the default outside production): "Create migration file" writes it to `database/migrations` (and `database/migrations/tenant` for tenant tables). Then `git add`, commit, push.
 - **Server** (production, or `SCHEMA_WRITE_FILES=false`): a server has no `.git`, so nothing is written. "Get GitHub links" returns GitHub "new file" links with the migration pre-filled; commit it on `staging`/`live` (or a branch + PR) with your own GitHub login, deploy, then run it from the same page. No GitHub token is stored on the server.
 - **Create new table** (central database only): an `id` plus the columns you list (and optional timestamps / soft deletes). Later add column / index works on it automatically: the table name is read from the migration file name `*_ui_create_table_<name>.php`. Tenant tables stay a developer migration (they must also be listed in `config/tenancy.php`).
-- Env: `SCHEMA_WRITE_FILES`, `SCHEMA_GITHUB_REPO` (default `HiTechValley/syncCare`); branches are listed in `config/ui_columns.php`.
+- Env: `SCHEMA_WRITE_FILES`, `SCHEMA_GITHUB_REPO` (default `charles-hitech/crudManager`); branches are listed in `config/ui_columns.php`.
 - Every step is in the Activity Logs (`/logs?category=schema`).
 
 ### Killing a database process (System Monitor > Database)

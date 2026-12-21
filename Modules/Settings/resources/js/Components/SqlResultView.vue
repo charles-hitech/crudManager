@@ -135,7 +135,7 @@ async function exportAs(kind) {
             <button type="button" class="btn btn-sm btn-danger ms-auto" :disabled="!pickedCount || deleting" @click="deleteSelected()"><i class="bi bi-trash me-1"></i>Delete selected ({{ pickedCount }})</button>
         </div>
         <div class="sq-wrap">
-            <table class="sq-table">
+            <table class="sq-table table-keep">
                 <thead>
                     <tr>
                         <th v-if="deletable" class="sq-chk"><input type="checkbox" class="form-check-input" :checked="allPicked" title="Select all" @change="toggleAll"></th>

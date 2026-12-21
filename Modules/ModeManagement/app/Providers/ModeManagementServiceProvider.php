@@ -8,7 +8,6 @@ use RecursiveIteratorIterator;
 
 class ModeManagementServiceProvider extends ServiceProvider
 {
-
     protected string $name = 'ModeManagement';
 
     protected string $nameLower = 'modemanagement';
@@ -105,7 +104,6 @@ class ModeManagementServiceProvider extends ServiceProvider
         $this->publishes([$sourcePath => $viewPath], ['views', $this->nameLower.'-module-views']);
 
         $this->loadViewsFrom(array_merge($this->getPublishableViewPaths(), [$sourcePath]), $this->nameLower);
-
     }
 
     /**

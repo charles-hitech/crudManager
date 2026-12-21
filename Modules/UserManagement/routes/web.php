@@ -46,8 +46,10 @@ Route::middleware('auth')->group(function () {
 
 Route::middleware(['auth', 'menu:roles,read'])->group(function () {
     Route::get('/roles', [RoleController::class, 'index']);
-    Route::post('/roles/store', [RoleController::class, 'store'])->middleware('menu:roles,write');
+    Route::get('/roles/check-name', [RoleController::class, 'checkName'])->middleware('menu:roles,write');
+    Route::post('/roles/store',[RoleController::class, 'store'])->middleware('menu:roles,write');
     Route::post('/roles/update', [RoleController::class, 'update'])->middleware('menu:roles,write');
+    Route::post('/roles/toggle', [RoleController::class, 'toggle'])->middleware('menu:roles,write');
     Route::post('/roles/delete', [RoleController::class, 'destroy'])->middleware('menu:roles,write');
     Route::post('/roles/restore', [RoleController::class, 'restore'])->middleware('menu:roles,write');
 });

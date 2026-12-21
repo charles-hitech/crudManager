@@ -8,7 +8,7 @@ use Modules\Settings\Models\AppSetting;
 use Modules\Settings\Services\SecurityStore;
 
 /**
- * "How does it work" answers for the SyncCare Agent: a short explanation, numbered steps, where to change it,
+ * "How does it work" answers for the Crud Manager Agent: a short explanation, numbered steps, where to change it,
  * and the CURRENT state of the matching settings.
  *
  * Privacy: live rows only carry on/off flags, counts and public numbers. Keys, passwords, PINs, tokens, hosts and
@@ -126,12 +126,12 @@ class AgentGuide
         ],
         'cron' => [
             'title' => 'Cron jobs',
-            'summary' => 'Cron jobs run housekeeping tasks (log clearing, backups, security scans) on a schedule without anyone clicking.',
+            'summary' => 'Cron jobs run scheduled tasks and housekeeping without anyone clicking.',
             'steps' => [
                 'The server runs one scheduler every minute.',
                 'Each job has its own schedule and an on/off switch (Settings > Cron Jobs).',
-                'A job is off when its switch is off.',
-                'Results and errors show in Workflow.',
+                'A job may be hidden or off when its switch is off.',
+                'Results and errors show in Workflow and the Audit Log.',
             ],
             'menu' => ['settings-cron', 'Cron Jobs', '/settings/cron'],
             'aliases' => ['cron', 'cron job', 'cron jobs', 'scheduler', 'schedule', 'scheduled'],

@@ -43,10 +43,10 @@ final class OpsAlerts
         self::send('backup', '', 0, $title, $message, '/logs?category=database');
     }
 
-    /** The ERPLY / Shopify connection is rejected (bad or expired token / credentials). Once per service per hour. */
+    /** An external service connection is rejected (bad or expired token / credentials). Once per service per hour. */
     public static function apiRejected(string $service, string $detail): void
     {
-        self::send('api_failed', 'api.'.strtolower($service), 3600, "{$service} connection failed", $detail, '/logs?category='.(strtolower($service) === 'erply' ? 'erply' : 'shopify'));
+        self::send('api_failed', 'api.'.strtolower($service), 3600, "{$service} connection failed", $detail, '/logs');
     }
 
     /** Failed jobs pile up: alert when the failed_jobs table reaches the limit (once an hour). */

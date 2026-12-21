@@ -53,6 +53,7 @@ final class PushNotifier
             $count = 0;
             foreach ($devices as $device) {
                 $message = ['title' => $title, 'body' => $body, 'url' => $url, 'tag' => $event, 'sound' => $lv ? PushSettings::soundForLevel($lv) : PushSettings::soundFor($event), 'level' => $lv ?: PushSettings::levelOf($event)];
+                $message['sound_url'] = PushSettings::soundUrls()[$message['sound']] ?? ''; // lets an open page (even signed out) play an uploaded file
                 if ($device->signed_out_at) {
                     // The user signed out here but kept alerts on: no details on a lock screen / shared PC, the click opens sign in.
                     $message['title'] = 'New alert';

@@ -99,14 +99,14 @@ class AppSettingsController extends Controller
                 'db_tools_auto_lock_minutes' => (string) \Modules\Settings\Services\UiMigrator::minutes('tools'),
                 'voice_agent_enabled' => AppSetting::voiceAgentEnabled(),
                 'data_protection_enabled' => AppSetting::dataProtectionEnabled(),
+                'allow_inspect' => AppSetting::inspectAllowed(),
+                'remember_days' => AppSetting::rememberDays(),
                 'require_two_factor' => AppSetting::get('require_two_factor') === '1',
                 'allow_master_pin' => AppSetting::ruleOn('allow_master_pin'),
                 'allow_two_factor' => AppSetting::ruleOn('allow_two_factor'),
                 'allow_ip_restriction' => AppSetting::ruleOn('allow_ip_restriction'),
                 // Incoming request limits per minute and IP (4 groups, super admin only).
                 'request_limits' => array_values(RequestLimits::all()),
-                // Login protection: lock after N wrong sign-ins, block the IP for good after M (global, super admin only).
-                'login_protection' => \App\Support\LoginProtection::all() + ['blocked_count' => self::blockedCount()],
                 // Multi-tenancy is hidden unless config('tenancy.visible') (TENANCY_VISIBLE=true).
                 'tenancy_visible' => (bool) config('tenancy.visible'),
                 // Multi-tenancy master switch + companies that currently run on their own database (they block turning it off).
@@ -122,15 +122,6 @@ class AppSettingsController extends Controller
         }
 
         return $props;
-    }
-
-    private static function blockedCount(): int
-    {
-        try {
-            return (int) \Illuminate\Support\Facades\DB::table('blocked_ips')->count();
-        } catch (\Throwable) {
-            return 0;
-        }
     }
 
     /** @return list<string> names of companies that currently use their own database */
@@ -229,6 +220,8 @@ class AppSettingsController extends Controller
             'db_tools_auto_lock_minutes' => ['sometimes', 'nullable', 'integer'],
             'voice_agent_enabled' => ['sometimes', 'boolean'],
             'data_protection_enabled' => ['sometimes', 'boolean'],
+            'allow_inspect' => ['sometimes', 'boolean'],
+            'remember_days' => ['sometimes', 'nullable', 'integer'],
             'require_two_factor' => ['sometimes', 'boolean'],
             'allow_master_pin' => ['sometimes', 'boolean'],
             'allow_two_factor' => ['sometimes', 'boolean'],
@@ -237,9 +230,6 @@ class AppSettingsController extends Controller
             'rl_sensitive' => ['sometimes', 'nullable', 'integer', 'min:'.RequestLimits::MIN, 'max:'.RequestLimits::MAX],
             'rl_monitor' => ['sometimes', 'nullable', 'integer', 'min:'.RequestLimits::MIN, 'max:'.RequestLimits::MAX],
             'rl_general' => ['sometimes', 'nullable', 'integer', 'min:'.RequestLimits::MIN, 'max:'.RequestLimits::MAX],
-            'login_lock_after' => ['sometimes', 'nullable', 'integer', 'min:'.\App\Support\LoginProtection::LOCK_MIN, 'max:'.\App\Support\LoginProtection::LOCK_MAX],
-            'login_block_after' => ['sometimes', 'nullable', 'integer', 'min:0', 'max:'.\App\Support\LoginProtection::BLOCK_MAX],
-            'login_block_private' => ['sometimes', 'boolean'],
             'tenancy_company_ids' => ['sometimes', 'array'],
             'tenancy_company_ids.*' => ['integer', Rule::exists('companies', 'id')->whereNull('deleted_at')],
             'developer_email' => ['nullable', 'string', 'max:1000', function ($attr, $value, $fail) {
@@ -288,21 +278,21 @@ class AppSettingsController extends Controller
                     $values[$rlKey] = $data[$rlKey] === null || $data[$rlKey] === '' ? '' : (string) $data[$rlKey];
                 }
             }
-            // Login protection (global). The block number must be higher than the lock number (0 = never block).
-            if ($request->has('login_lock_after') || $request->has('login_block_after')) {
-                $lockAfter = (int) ($data['login_lock_after'] ?? '') ?: \App\Support\LoginProtection::LOCK_DEFAULT;
-                $blockAfter = array_key_exists('login_block_after', $data) && $data['login_block_after'] !== null ? (int) $data['login_block_after'] : \App\Support\LoginProtection::BLOCK_DEFAULT;
-                if ($blockAfter > 0 && $blockAfter <= $lockAfter) {
-                    return back()->withErrors(['login_block_after' => 'Must be higher than the lock number ('.$lockAfter.'), or 0 to never block.']);
-                }
-                $values['login_lock_after'] = (string) $lockAfter;
-                $values['login_block_after'] = (string) $blockAfter;
-            }
-            if ($request->has('login_block_private')) {
-                $values['login_block_private'] = $request->boolean('login_block_private') ? '1' : '0';
-            }
             if ($request->has('data_protection_enabled')) {
                 $values['data_protection_enabled'] = $request->boolean('data_protection_enabled') ? '1' : '0';
+            }
+            if ($request->has('allow_inspect')) {
+                $values['allow_inspect'] = $request->boolean('allow_inspect') ? '1' : '0';
+                if ($values['allow_inspect'] !== (AppSetting::inspectAllowed() ? '1' : '0')) {
+                    app(\Modules\Core\Services\ActivityLogger::class)->warning('Browser inspect / DevTools '.($values['allow_inspect'] === '1' ? 'allowed' : 'blocked').' by '.$request->user()->username, 'auth');
+                }
+            }
+            if (array_key_exists('remember_days', $data)) {
+                $days = max(1, min(365, (int) ($data['remember_days'] ?? 30) ?: 30));
+                if ($days !== AppSetting::rememberDays()) {
+                    app(\Modules\Core\Services\ActivityLogger::class)->warning("\"Keep me signed in\" changed to {$days} days by ".$request->user()->username, 'auth');
+                }
+                $values['remember_days'] = (string) $days;
             }
             if (! $global) { // user security rules: per company, never a global default
                 foreach (['allow_master_pin', 'allow_two_factor', 'allow_ip_restriction'] as $rule) {
@@ -440,7 +430,7 @@ class AppSettingsController extends Controller
 
         $appName = AppSetting::get('app_name') ?: config('app.name');
         try {
-            CronAlerts::send($to, "[{$appName}] TEST: cron job failing alert", "This is a TEST of the developer alert.\n\nWhen a cron job fails more than ".CronJobs::ALERT_AFTER." times in a row, an email like this is sent with the job name, error count and last error.\n\nJob: Sample job (Erply pull)\nError count: 4\nLast error:\nHTTP 500 from https://example.com/cron\n\nDetails: ".rtrim((string) config('app.url'), '/')."/workflow?errors=1\n");
+            CronAlerts::send($to, "[{$appName}] TEST: cron job failing alert", "This is a TEST of the developer alert.\n\nWhen a cron job fails more than ".CronJobs::ALERT_AFTER." times in a row, an email like this is sent with the job name, error count and last error.\n\nJob: Sample job\nError count: 4\nLast error:\nHTTP 500 from https://example.com/cron\n\nDetails: ".rtrim((string) config('app.url'), '/')."/workflow?errors=1\n");
         } catch (\Throwable $e) {
             app(ActivityLogger::class)->warning('Developer alert test failed: '.$e->getMessage(), 'settings');
 

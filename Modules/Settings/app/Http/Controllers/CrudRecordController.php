@@ -15,7 +15,7 @@ use Modules\Settings\Services\SchemaAudit;
 /** The screen a saved CRUD widget produces: list, add / edit, delete, bulk status. */
 class CrudRecordController extends Controller
 {
-    /** $write = the action changes data (add, edit, delete, status, sync): needs write access to the screen's menu. */
+    /** $write = the action changes data (add, edit, delete, status): needs write access to the screen's menu. */
     private function runtime(Request $request, string $slug, bool $write = false): array
     {
         $w = CrudWidget::where('slug', $slug)->where('is_active', true)->firstOrFail();

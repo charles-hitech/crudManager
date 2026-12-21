@@ -10,6 +10,8 @@ import DeletedPanel from '@/Components/DeletedPanel.vue';
 import Pagination from '@/Components/SalesSyncPagination.vue';
 import MobileToolbar from '@/Components/MobileToolbar.vue';
 import MobilePanel from '@/Components/MobilePanel.vue';
+import ColumnToggle from '@/Components/ColumnToggle.vue';
+import { subGroups } from '@/navGroups.js';
 
 const props = defineProps({
     pageTitle: String, companies: Array, menus: Array, users: Array, deletedCompanies: { type: Array, default: () => [] },
@@ -62,7 +64,16 @@ const sorted = computed(() => {
 });
 const totalRows = computed(() => sorted.value.length);
 const totalPages = computed(() => Math.max(1, Math.ceil(totalRows.value / perPage.value)));
-const paged = computed(() => sorted.value.slice((page.value - 1) * perPage.value, page.value * perPage.value));
+// Phones show a growing list ("Load more"); desktop shows one page at a time.
+const isMobile = ref(false);
+let mobileMq = null;
+const syncMobile = () => { isMobile.value = !!mobileMq?.matches; };
+onMounted(() => { mobileMq = window.matchMedia('(max-width: 767.98px)'); syncMobile(); mobileMq.addEventListener('change', syncMobile); });
+onBeforeUnmount(() => mobileMq?.removeEventListener('change', syncMobile));
+const paged = computed(() => (isMobile.value
+    ? sorted.value.slice(0, page.value * perPage.value)
+    : sorted.value.slice((page.value - 1) * perPage.value, page.value * perPage.value)));
+const shownCount = computed(() => paged.value.length);
 const rangeText = computed(() => (totalRows.value ? `${(page.value - 1) * perPage.value + 1}–${Math.min(page.value * perPage.value, totalRows.value)} of ${totalRows.value}` : '0'));
 
 function sortBy(key) {
@@ -92,6 +103,8 @@ const menuSections = computed(() => {
     }
     return Object.entries(out);
 });
+// Count only menus this screen lists (a company may also hold hidden super-admin-only ones).
+const offeredCount = computed(() => { const all = new Set(props.menus.map((m) => m.menu_key)); return form.menu_keys.filter((k) => all.has(k)).length; });
 const visibleMenus = computed(() => menuSections.value.flatMap(([, items]) => items));
 const allVisibleChecked = computed(() => visibleMenus.value.length > 0 && visibleMenus.value.every((m) => form.menu_keys.includes(m.menu_key)));
 const filteredUsers = computed(() => {
@@ -105,6 +118,7 @@ function open(c) {
         : { id: null, name: '', accent: 'emerald', is_active: true, voice_agent: true, socket: true, db_name: '', db_ready: false, tenancy_enabled: false, menu_keys: [], user_ids: [] });
     menuSearch.value = '';
     userSearch.value = '';
+    saveErrors.value = [];
     Object.keys(openMap).forEach((k) => delete openMap[k]);
     // A saved database name is never overwritten; otherwise it follows the company name until it is edited by hand.
     dbTouched.value = !!c?.db_name;
@@ -200,11 +214,15 @@ function toggleUsers(on) {
 }
 const allUsersChecked = computed(() => filteredUsers.value.length > 0 && filteredUsers.value.every((u) => form.user_ids.includes(u.id)));
 
+// Validation errors used to be dropped silently (the modal just stayed open); show them above the Save button.
+const saveErrors = ref([]);
 function save() {
     saving.value = true;
+    saveErrors.value = [];
     router.post(form.id ? '/companies/update' : '/companies/store', { ...form }, {
         preserveScroll: true,
         onSuccess: () => (modalOpen.value = false),
+        onError: (e) => { saveErrors.value = Object.values(e).map(String); },
         onFinish: () => (saving.value = false),
     });
 }
@@ -453,7 +471,7 @@ async function destroy(c) {
             <PageTitle class="mb-0" />
             <p class="text-muted mb-0 mt-1">Give each company its own menus and users. Roles then decide what users see inside those menus.</p>
         </div>
-        <div class="d-flex flex-wrap gap-2">
+        <div class="d-flex flex-wrap gap-2 co-head-actions">
             <template v-if="canDown">
                 <button v-if="systemDown.down" type="button" class="btn btn-success" @click="openManage('all')"><i class="bi bi-sliders"></i> Manage maintenance</button>
                 <button v-else type="button" class="btn btn-outline-danger" @click="openDown('all')"><i class="bi bi-cone-striped"></i> Down all companies</button>
@@ -476,27 +494,56 @@ async function destroy(c) {
     <MobileToolbar :filters-count="[q.trim(), status !== 'all' ? status : ''].filter(Boolean).length" />
 
     <MobilePanel kind="filters">
-    <div class="row g-2 mb-3">
-        <div class="col-md-5">
-            <!-- autocomplete off + a non-credential name: browsers must not autofill a saved username here -->
-            <input v-model="q" type="text" name="company-list-filter" class="form-control" placeholder="Search company…" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" data-lpignore="true" data-1p-ignore />
-        </div>
-        <div class="col-md-3">
-            <select v-model="status" class="form-select">
-                <option value="all">All statuses</option>
-                <option value="active">Active</option>
-                <option value="inactive">Inactive</option>
-            </select>
-        </div>
-        <div v-if="filtersActive" class="col-auto">
-            <button type="button" class="btn btn-secondary fw-semibold text-nowrap" title="Clear the search and status filter" @click="resetFilters"><i class="bi bi-arrow-counterclockwise"></i> Reset filters</button>
+    <!-- Search + status together on the left; the column picker (desktop table only) on the right -->
+    <div class="co-filters d-flex flex-wrap align-items-center gap-2 mb-3">
+        <!-- autocomplete off + a non-credential name: browsers must not autofill a saved username here -->
+        <input v-model="q" type="text" name="company-list-filter" class="form-control form-control-sm co-filter-search" placeholder="Search company…" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" data-lpignore="true" data-1p-ignore />
+        <select v-model="status" class="form-select form-select-sm co-filter-status">
+            <option value="all">All statuses</option>
+            <option value="active">Active</option>
+            <option value="inactive">Inactive</option>
+        </select>
+        <button v-if="filtersActive" type="button" class="btn btn-sm btn-secondary fw-semibold text-nowrap" title="Clear the search and status filter" @click="resetFilters"><i class="bi bi-arrow-counterclockwise"></i> Reset</button>
+        <div v-if="!isMobile" class="ms-auto">
+            <ColumnToggle id="companies" :columns="['Company', 'Menus', 'Users', 'Status', 'Maintenance', { label: 'Actions', locked: true }]" />
         </div>
     </div>
     </MobilePanel>
 
+    <!-- Phones: one clean card per company. Tap the card for details; icons for the other actions. -->
+    <div v-if="isMobile" class="co-cards">
+        <div v-for="c in paged" :key="c.id" class="co-card" @click="openDetails(c)">
+            <div class="co-card-top">
+                <span class="co-dot" :style="{ background: accentColor(c.accent) }"></span>
+                <div class="co-card-name">
+                    <strong class="text-break">{{ c.name }}</strong>
+                    <div v-if="multitenancy && c.tenancy_enabled" class="small text-muted"><i class="bi bi-database"></i> {{ c.db_name || '—' }} <span :class="['badge ms-1', dbBadge(c.db_status).cls]">{{ dbBadge(c.db_status).text }}</span></div>
+                </div>
+                <div class="form-check form-switch co-card-switch mb-0" @click.stop>
+                    <input :id="'mact-' + c.id" class="form-check-input" type="checkbox" role="switch" :checked="c.is_active" :disabled="togglingId === c.id" @change="toggle(c, $event)" />
+                </div>
+            </div>
+            <div class="co-card-chips">
+                <span class="co-chip"><i class="bi bi-list-ul"></i> {{ c.menu_keys.length }} menus</span>
+                <span class="co-chip"><i class="bi bi-people"></i> {{ c.user_ids.length }} users</span>
+                <span :class="['co-chip', c.is_active ? 'co-chip-ok' : 'co-chip-off']">{{ c.is_active ? 'Active' : 'Disabled' }}</span>
+                <span v-if="c.is_down" class="co-chip co-chip-down"><i class="bi bi-cone-striped"></i> Down<template v-if="c.down_until"> · {{ leftText(c.down_until) }}</template></span>
+                <span v-else-if="systemDown.down" class="co-chip co-chip-down"><i class="bi bi-cone-striped"></i> Down (all)</span>
+                <span v-else class="co-chip co-chip-ok"><i class="bi bi-check-circle"></i> Running</span>
+            </div>
+            <div class="co-card-actions" @click.stop>
+                <button class="btn btn-sm btn-outline-secondary" title="View details" @click="openDetails(c)"><i class="bi bi-eye"></i></button>
+                <button class="btn btn-sm btn-outline-primary" title="Edit" @click="open(c)"><i class="bi bi-pencil"></i></button>
+                <button v-if="canDown" class="btn btn-sm" :class="c.is_down ? 'btn-warning' : 'btn-outline-danger'" title="Danger zone" @click="openDanger(c)"><i class="bi bi-exclamation-triangle-fill"></i></button>
+                <button v-if="!c.user_ids.length" class="btn btn-sm btn-outline-danger" title="Delete" @click="destroy(c)"><i class="bi bi-trash"></i></button>
+            </div>
+        </div>
+        <p v-if="!totalRows" class="text-center text-muted py-4 mb-0">No companies found.</p>
+    </div>
+
     <div class="card shadow-sm">
-        <div class="card-body p-0 table-responsive">
-            <table class="table table-hover align-middle mb-0">
+        <div v-if="!isMobile" class="card-body p-0 table-responsive">
+            <table class="table table-hover align-middle mb-0" data-coltoggle="companies">
                 <thead class="table-dark">
                     <tr>
                         <th><a href="#" class="th-sort" @click.prevent="sortBy('name')">Company <i :class="['bi', sortIcon('name'), { idle: sortKey !== 'name' }]"></i></a>
@@ -526,16 +573,16 @@ async function destroy(c) {
                         </td>
                         <td>
                             <template v-if="c.is_down">
-                                <span class="badge text-bg-warning" :title="c.down_message || 'Under maintenance'"><i class="bi bi-cone-striped"></i> Down</span>
+                                <span class="badge text-bg-warning co-state co-state-down" :title="c.down_message || 'Under maintenance'"><i class="bi bi-cone-striped"></i> Down</span>
                                 <span v-if="c.down_until" class="small ms-2" :title="'Auto up ' + clockText(c.down_until)"><i class="bi bi-clock"></i> up in <strong>{{ leftText(c.down_until) }}</strong></span>
                                 <span v-else class="small text-muted ms-2">manual up</span>
                             </template>
-                            <span v-else-if="systemDown.down" class="badge text-bg-warning" title="Everything is down (Down all)"><i class="bi bi-cone-striped"></i> Down (all)</span>
+                            <span v-else-if="systemDown.down" class="badge text-bg-warning co-state co-state-down" title="Everything is down (Down all)"><i class="bi bi-cone-striped"></i> Down (all)</span>
                             <template v-else>
-                                <span class="badge text-bg-success"><i class="bi bi-check-circle"></i> Running</span>
+                                <span class="badge text-bg-success co-state co-state-ok"><i class="bi bi-check-circle"></i> Running</span>
                             </template>
                         </td>
-                        <td class="text-end">
+                        <td class="text-end co-actions">
                             <button class="btn btn-sm btn-outline-secondary me-1" title="View details" @click="openDetails(c)"><i class="bi bi-eye"></i></button>
                             <button class="btn btn-sm btn-outline-primary me-1" title="Edit" @click="open(c)"><i class="bi bi-pencil"></i></button>
                             <button v-if="canDown" class="btn btn-sm me-1" :class="c.is_down ? 'btn-warning' : 'btn-outline-danger'" :title="c.is_down ? 'Danger zone: company is down, manage or bring up' : 'Danger zone: take this company down for maintenance'" @click="openDanger(c)"><i class="bi bi-exclamation-triangle-fill"></i></button>
@@ -546,7 +593,14 @@ async function destroy(c) {
                 </tbody>
             </table>
         </div>
-        <div v-if="totalRows" class="card-footer d-flex flex-wrap justify-content-between align-items-center gap-2 bg-transparent">
+        <!-- Phones: no pager, just "Load more" that appends the next batch. -->
+        <div v-if="totalRows && isMobile" class="card-footer bg-transparent text-center">
+            <small class="text-muted d-block mb-2">Showing {{ shownCount }} of {{ totalRows }}</small>
+            <button v-if="shownCount < totalRows" type="button" class="btn btn-outline-primary btn-sm w-100" @click="page++">
+                <i class="bi bi-arrow-down-circle"></i> Load more ({{ totalRows - shownCount }} left)
+            </button>
+        </div>
+        <div v-else-if="totalRows" class="card-footer d-flex flex-wrap justify-content-between align-items-center gap-2 bg-transparent">
             <small class="text-muted">Showing {{ rangeText }}</small>
             <div class="d-flex align-items-center gap-1">
                 <select v-model.number="perPage" name="company-per-page" class="form-select form-select-sm" style="width:80px;">
@@ -558,7 +612,7 @@ async function destroy(c) {
             </div>
         </div>
     </div>
-    <Pagination :page="page" :total-pages="totalPages" :total-rows="totalRows" noun="companies" @go="(p) => (page = p)" />
+    <Pagination v-if="!isMobile" :page="page" :total-pages="totalPages" :total-rows="totalRows" noun="companies" @go="(p) => (page = p)" />
 
     <DeletedPanel :items="deletedCompanies" url="/companies/restore" noun="company" />
 
@@ -684,7 +738,7 @@ async function destroy(c) {
                 <div class="col-lg-7">
                     <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
                         <div class="d-flex align-items-center gap-3">
-                            <h6 class="mb-0">Menus <span class="badge bg-secondary">{{ form.menu_keys.length }}<span class="opacity-75"> / {{ menus.length }}</span></span></h6>
+                            <h6 class="mb-0">Menus <span class="badge bg-secondary">{{ offeredCount }}<span class="opacity-75"> / {{ menus.length }}</span></span></h6>
                             <div class="form-check mb-0">
                                 <input id="menu-all" class="form-check-input" type="checkbox" :checked="allVisibleChecked" :disabled="!visibleMenus.length" @change="toggleSection(visibleMenus, $event.target.checked)" />
                                 <label for="menu-all" class="form-check-label fw-semibold">Select all</label>
@@ -707,7 +761,23 @@ async function destroy(c) {
                                 <label :for="'s-' + section" class="menu-group-title" @click.stop>{{ section }}</label>
                                 <span class="badge rounded-pill ms-auto" :class="sectionAll(items) ? 'text-bg-success' : sectionCount(items) ? 'text-bg-primary' : 'text-bg-light border'">{{ sectionCount(items) }} / {{ items.length }}</span>
                             </div>
-                            <div v-show="isOpen(section)" class="menu-group-body">
+                            <div v-if="subGroups(section, items)" v-show="isOpen(section)" class="menu-subs">
+                                <div v-for="g in subGroups(section, items)" :key="g.name" class="menu-sub" :class="'tone-' + g.tone">
+                                    <div class="menu-sub-head">
+                                        <input :id="'sg-' + section + g.name" class="form-check-input m-0" type="checkbox" :checked="sectionAll(g.items)" :indeterminate="sectionSome(g.items)" @change="toggleSection(g.items, $event.target.checked)" />
+                                        <label :for="'sg-' + section + g.name" class="menu-sub-title"><i :class="['bi', 'bi-' + g.icon]"></i> {{ g.name }}</label>
+                                        <span class="menu-sub-hint d-none d-md-inline">{{ g.hint }}</span>
+                                        <span class="menu-sub-count">{{ sectionCount(g.items) }} / {{ g.items.length }}</span>
+                                    </div>
+                                    <div class="menu-sub-body">
+                                        <div v-for="m in g.items" :key="m.menu_key" class="form-check">
+                                            <input :id="'m-' + m.menu_key" v-model="form.menu_keys" :value="m.menu_key" class="form-check-input" type="checkbox" />
+                                            <label :for="'m-' + m.menu_key" class="form-check-label">{{ m.label }}</label>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                            <div v-else v-show="isOpen(section)" class="menu-group-body">
                                 <div v-for="m in items" :key="m.menu_key" class="form-check">
                                     <input :id="'m-' + m.menu_key" v-model="form.menu_keys" :value="m.menu_key" class="form-check-input" type="checkbox" />
                                     <label :for="'m-' + m.menu_key" class="form-check-label">{{ m.label }}</label>
@@ -744,6 +814,10 @@ async function destroy(c) {
           </div>
         </div>
         <div class="modal-footer">
+            <div v-if="saveErrors.length" class="alert alert-danger py-2 small w-100 mb-1" role="alert">
+                <strong>Could not save:</strong>
+                <div v-for="(m, i) in saveErrors" :key="i">{{ m }}</div>
+            </div>
             <button type="button" class="btn btn-outline-secondary" @click="modalOpen = false">Cancel</button>
             <button type="button" class="btn btn-primary" :disabled="saving || !form.name.trim()" @click="save">{{ saving ? 'Saving…' : 'Save' }}</button>
         </div>
@@ -927,6 +1001,40 @@ async function destroy(c) {
 </template>
 
 <style scoped>
+.co-filter-search { width: 240px; max-width: 100%; }
+.co-filter-status { width: 150px; max-width: 100%; }
+/* Phone company cards */
+.co-cards { display: flex; flex-direction: column; gap: 0.65rem; }
+.co-card { background: var(--card-bg, #fff); border: 1px solid var(--card-border-strong, #e2e8f0); border-radius: 14px; padding: 0.75rem 0.85rem; box-shadow: 0 1px 3px rgba(15, 23, 42, 0.06); cursor: pointer; }
+.co-card-top { display: flex; align-items: center; gap: 0.6rem; }
+.co-dot { width: 10px; height: 10px; border-radius: 50%; flex: 0 0 auto; }
+.co-card-name { flex: 1 1 auto; min-width: 0; font-size: 0.95rem; }
+.co-card-switch { flex: 0 0 auto; font-size: 1.05rem; }
+.co-card-chips { display: flex; flex-wrap: wrap; gap: 0.35rem; margin-top: 0.6rem; }
+.co-chip { display: inline-flex; align-items: center; gap: 0.3rem; padding: 0.2rem 0.6rem; border-radius: 999px; font-size: 0.74rem; font-weight: 600; background: rgba(100, 116, 139, 0.12); color: #475569; }
+.co-chip-ok { background: rgba(25, 135, 84, 0.12); color: #146c43; }
+.co-chip-off { background: rgba(220, 53, 69, 0.12); color: #b02a37; }
+.co-chip-down { background: rgba(255, 193, 7, 0.22); color: #7a5600; }
+.co-card-actions { display: flex; justify-content: flex-end; gap: 0.4rem; margin-top: 0.65rem; padding-top: 0.6rem; border-top: 1px solid rgba(100, 116, 139, 0.18); }
+.co-card-actions .btn { width: 36px; height: 32px; padding: 0; display: inline-flex; align-items: center; justify-content: center; border-radius: 8px; }
+@media (max-width: 767.98px) {
+    .co-filter-search, .co-filter-status { width: 100%; }
+    /* Header buttons: two equal, full-width buttons side by side (Add Company first, it is the main action). */
+    .co-head-actions { width: 100%; display: grid !important; grid-template-columns: 1fr 1fr; gap: 0.5rem !important; }
+    .co-head-actions { width: auto !important; display: flex !important; flex-wrap: nowrap; justify-content: space-between; gap: 0.4rem !important; width: 100% !important; }
+    .co-head-actions > .btn { width: auto !important; flex: 0 0 auto; height: 28px !important; min-height: 0 !important; padding: 0 0.65rem !important; font-size: 0.72rem !important; font-weight: 600; line-height: 1; white-space: nowrap; display: inline-flex; align-items: center; justify-content: center; gap: 0.25rem; border-radius: 999px !important; }
+    .co-head-actions > .btn .bi { font-size: 0.8rem; }
+    .co-head-actions > .btn-primary { order: -1; }
+    /* Maintenance state: soft, readable pill (dark text on a light tint) instead of a heavy solid badge. */
+    .co-state { display: inline-flex !important; align-items: center; gap: 0.35rem; padding: 0.3rem 0.7rem !important; border-radius: 999px !important; font-size: 0.78rem !important; font-weight: 600 !important; letter-spacing: 0; }
+    .co-state-ok { background: rgba(25, 135, 84, 0.12) !important; color: #146c43 !important; border: 1px solid rgba(25, 135, 84, 0.35); }
+    .co-state-down { background: rgba(255, 193, 7, 0.2) !important; color: #7a5600 !important; border: 1px solid rgba(255, 193, 7, 0.6); }
+    .co-state-ok .bi { color: #198754; }
+    /* Row actions: small square icon buttons, grouped to the right. */
+    .co-actions { display: flex !important; flex-direction: row !important; justify-content: flex-end; gap: 0.4rem; width: 100%; }
+    .co-actions .btn { flex: 0 0 auto; width: 34px; height: 30px; margin: 0 !important; padding: 0; font-size: 0.85rem; display: inline-flex; align-items: center; justify-content: center; border-radius: 8px; }
+}
+
 /* Red-bordered box like GitHub's "Danger zone". */
 .danger-zone {
     padding: 1rem 1.1rem;
@@ -1333,6 +1441,57 @@ async function destroy(c) {
 }
 .menu-group-body .form-check {
     margin: 0;
+}
+/* Pull / Push sub-blocks inside a section. */
+.menu-subs {
+    border-top: 1px dashed var(--bs-border-color);
+}
+.menu-sub {
+    --tone: var(--bs-secondary-color);
+    border-left: 4px solid var(--tone);
+}
+.menu-sub + .menu-sub {
+    border-top: 1px dashed var(--bs-border-color);
+}
+.menu-sub.tone-pull { --tone: #0d6efd; }
+.menu-sub.tone-push { --tone: #d97706; }
+.menu-sub-head {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    padding: 0.45rem 0.8rem 0.45rem 1.4rem;
+    background: color-mix(in srgb, var(--tone) 8%, transparent);
+}
+.menu-sub-title {
+    margin: 0;
+    font-weight: 700;
+    font-size: 0.78rem;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--tone);
+    cursor: pointer;
+}
+.menu-sub-hint {
+    font-size: 0.75rem;
+    color: var(--bs-secondary-color);
+}
+.menu-sub-count {
+    margin-left: auto;
+    font-size: 0.72rem;
+    font-weight: 600;
+    color: var(--bs-secondary-color);
+}
+.menu-sub-body {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+    gap: 0.35rem 1rem;
+    padding: 0.65rem 0.9rem 0.75rem 2.6rem;
+}
+.menu-sub-body .form-check {
+    margin: 0;
+}
+@media (max-width: 575.98px) {
+    .menu-sub-body { grid-template-columns: 1fr; padding-left: 1.6rem; }
 }
 .user-list {
     max-height: 420px;

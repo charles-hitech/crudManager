@@ -239,7 +239,7 @@ function pickAccent(key) {
                             </div>
                             <div class="col-md-6">
                                 <label class="form-label" for="pf-email">Email address</label>
-                                <input id="pf-email" v-model="info.email" type="email" :class="['form-control', { 'is-invalid': info.errors.email }]" autocomplete="email" required />
+                                <input id="pf-email" v-model="info.email" type="email" :class="['form-control', { 'is-invalid': info.errors.email }]" autocomplete="email" />
                                 <div class="invalid-feedback">{{ info.errors.email }}</div>
                             </div>
                         </div>

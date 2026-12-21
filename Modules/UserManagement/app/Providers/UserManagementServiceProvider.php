@@ -8,7 +8,6 @@ use RecursiveIteratorIterator;
 
 class UserManagementServiceProvider extends ServiceProvider
 {
-
     protected string $name = 'UserManagement';
 
     protected string $nameLower = 'usermanagement';
@@ -105,7 +104,6 @@ class UserManagementServiceProvider extends ServiceProvider
         $this->publishes([$sourcePath => $viewPath], ['views', $this->nameLower.'-module-views']);
 
         $this->loadViewsFrom(array_merge($this->getPublishableViewPaths(), [$sourcePath]), $this->nameLower);
-
     }
 
     /**

@@ -1,7 +1,5 @@
 <?php
 
-use App\Http\Middleware\BlockBlacklistedIp;
-use App\Http\Middleware\EnsureAppConfigured;
 use App\Http\Middleware\EnsureCompanyNotDown;
 use App\Http\Middleware\EnsureMenuAccess;
 use App\Http\Middleware\EnforceTwoFactor;
@@ -38,11 +36,8 @@ return Application::configure(basePath: dirname(__DIR__))
         // safe to append globally to the web stack (mirrors the legacy
         // guard block running after every route registration in index.php).
         // EnsureCompanyNotDown sits after HandleInertiaRequests so the maintenance page gets the shared props,
-        // and before EnsureAppConfigured so a down company is never redirected to Settings.
         // IdentifyTenant first: points the tenant connection at the current company's database (no-op until ready).
-        // Permanently blocked IPs (Login Security) get 403 before anything else runs.
-        $middleware->web(prepend: [BlockBlacklistedIp::class]);
-        $middleware->web(append: [SecurityHeaders::class, IdentifyTenant::class, EnsureUserActive::class, EnforceTwoFactor::class, HandleInertiaRequests::class, EnsureCompanyNotDown::class, EnsureAppConfigured::class]);
+        $middleware->web(replace: [\Illuminate\Foundation\Http\Middleware\ValidateCsrfToken::class => \App\Http\Middleware\ValidateCsrfToken::class], prepend: [\App\Http\Middleware\BlockBlacklistedIp::class], append: [SecurityHeaders::class, IdentifyTenant::class, EnsureUserActive::class, EnforceTwoFactor::class, HandleInertiaRequests::class, EnsureCompanyNotDown::class]);
 
         $middleware->alias([
             'menu' => EnsureMenuAccess::class,

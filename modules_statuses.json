@@ -1,0 +1,11 @@
+{
+    "Core": true,
+    "Auth": true,
+    "UserManagement": true,
+    "Dashboard": true,
+    "Settings": true,
+    "SyncCore": true,
+    "MenuManagement": true,
+    "Company": true,
+    "ModeManagement": true
+}

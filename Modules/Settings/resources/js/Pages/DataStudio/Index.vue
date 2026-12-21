@@ -45,16 +45,11 @@ const busy = ref(false);
 const message = ref('');
 const errors = ref({});
 
-const syncCaps = [
-    { key: 'erply_pull', cap: 'pull', label: 'Pull one record from Erply' },
-    { key: 'shopify_push', cap: 'push', label: 'Push to Shopify, per row and for selected rows' },
-];
 const num = (n) => Number(n ?? 0).toLocaleString();
 const tabs = computed(() => [
     { key: 'columns', label: 'Columns', count: ed.value?.config?.columns.filter((c) => c.show_in_list).length ?? 0 },
     { key: 'status', label: 'Status', count: ed.value?.config?.status ? ed.value.config.status.values.length : null },
     { key: 'conditions', label: 'Conditions', count: ed.value?.config?.conditions.length ?? 0 },
-    { key: 'sync', label: 'Sync', count: null },
     { key: 'settings', label: 'Settings', count: null },
 ]);
 // ---- is this title / URL name free? (same rules as saving; checked a moment after typing stops) ----
@@ -139,7 +134,6 @@ async function pickTable(table) {
     if (!body) return;
     ed.value.config = body.config;
     primeRefs();
-    ed.value.gate = body.sync_gate;
     ed.value.indexed = body.indexed ?? [];
     ed.value.encrypted = body.encrypted ?? [];
     ed.value.encryptable = body.encryptable ?? {};
@@ -154,7 +148,7 @@ async function edit(w) {
     startNew();
     const body = await loadColumns(w.table_name, w.id);
     if (!body) return;
-    ed.value = { ...body.widget, table_name: w.table_name, config: body.config, gate: body.sync_gate, indexed: body.indexed ?? [], encrypted: body.encrypted ?? [], encryptable: body.encryptable ?? {}, protectionOn: body.protection_on !== false, tableRows: body.table_rows ?? 0, readOnly: body.read_only, slugTouched: true };
+    ed.value = { ...body.widget, table_name: w.table_name, config: body.config, indexed: body.indexed ?? [], encrypted: body.encrypted ?? [], encryptable: body.encryptable ?? {}, protectionOn: body.protection_on !== false, tableRows: body.table_rows ?? 0, readOnly: body.read_only, slugTouched: true };
     primeRefs();
 }
 
@@ -183,7 +177,6 @@ function impactText(w) {
     const lines = [`"${w.title}" and its Menu Management item will be removed; anyone using the screen loses it.`];
     if (w.rows > 0) lines.push(`The table "${w.table_name}" has about ${num(w.rows)} rows. They are NOT deleted, but nobody can view or edit them from this screen any more.`);
     else lines.push(`The table "${w.table_name}" and its data are not touched.`);
-    if (w.push || w.pull) lines.push(`Its ${[w.pull && 'Erply pull', w.push && 'Shopify push'].filter(Boolean).join(' and ')} buttons will go too (the sync jobs themselves are not affected).`);
     return lines.join('\n');
 }
 
@@ -328,7 +321,7 @@ const anyColError = computed(() => Object.keys(errors.value).some((k) => k.start
                     <h2 class="ds-title">Data Studio</h2>
                     <p class="ds-sub">Create list, add, edit and delete pages from any table, each with its own menu item. No coding or code changes needed.</p>
                     <p class="ds-steps-hint"><b>1</b> Pick a table <span>·</span> <b>2</b> Choose its columns and options <span>·</span> <b>3</b> Save: the page and its menu item are ready.</p>
-                    <p class="ds-extra">Status badges, filters, rules and Erply / Shopify sync are optional.</p>
+                    <p class="ds-extra">Status badges, filters, and rules are optional.</p>
                 </div>
                 <SmartLink href="/settings/data-protection" class="btn btn-outline-secondary ms-auto" title="Choose which columns are stored encrypted"><i class="bi bi-shield-lock"></i> Data Protection</SmartLink>
                 <button v-if="canWrite" class="btn btn-primary" @click="startNew"><i class="bi bi-plus-lg"></i> New data screen</button>
@@ -369,10 +362,6 @@ const anyColError = computed(() => Object.keys(errors.value).some((k) => k.start
                     </div>
                     <div class="ds-tags">
                         <span v-if="w.status" class="ds-tag"><i class="bi bi-circle-fill"></i> Status</span>
-                        <span v-if="w.pull" class="ds-tag"><i class="bi bi-cloud-download"></i> Erply pull</span>
-                        <span v-else-if="w.pull_paused" class="ds-tag ds-tag-off" :title="w.pull_paused"><i class="bi bi-pause-circle"></i> Pull paused</span>
-                        <span v-if="w.push" class="ds-tag"><i class="bi bi-cloud-upload"></i> Shopify push</span>
-                        <span v-else-if="w.push_paused" class="ds-tag ds-tag-off" :title="w.push_paused"><i class="bi bi-pause-circle"></i> Push paused</span>
                     </div>
                     <div class="ds-actions">
                         <SmartLink :href="`/settings/data/${w.slug}`" class="btn btn-sm btn-primary"><i class="bi bi-box-arrow-up-right"></i> Open</SmartLink>
@@ -399,10 +388,6 @@ const anyColError = computed(() => Object.keys(errors.value).some((k) => k.start
                             <td class="ds-r">{{ w.columns }}</td>
                             <td>
                                 <span v-if="w.status" class="ds-tag">Status</span>
-                                <span v-if="w.pull" class="ds-tag">Erply pull</span>
-                                <span v-else-if="w.pull_paused" class="ds-tag ds-tag-off" :title="w.pull_paused">Pull paused</span>
-                                <span v-if="w.push" class="ds-tag">Shopify push</span>
-                                <span v-else-if="w.push_paused" class="ds-tag ds-tag-off" :title="w.push_paused">Push paused</span>
                             </td>
                             <td><span :class="['ds-pill', w.is_active ? 'on' : 'off']">{{ w.is_active ? 'Live' : 'Off' }}</span></td>
                             <td class="ds-r ds-t-act">
@@ -427,7 +412,7 @@ const anyColError = computed(() => Object.keys(errors.value).some((k) => k.start
                 <span class="ds-chip ds-chip-sm"><i class="bi bi-database-gear"></i></span>
                 <div>
                     <h2 class="ds-title">{{ ed.id ? 'Edit data screen' : 'New data screen' }}</h2>
-                    <p class="ds-sub">{{ ed.config ? 'Shape the columns, status, rules and sync below, then save.' : 'Start by picking the table this screen will manage.' }}</p>
+                    <p class="ds-sub">{{ ed.config ? 'Shape the columns, status and rules below, then save.' : 'Start by picking the table this screen will manage.' }}</p>
                 </div>
             </header>
             <div v-if="message" class="alert alert-danger py-2">{{ message }}</div>
@@ -449,7 +434,7 @@ const anyColError = computed(() => Object.keys(errors.value).some((k) => k.start
                     </div>
                     <div class="ds-f">
                         <label class="ds-label">Title <small>(menu name)</small></label>
-                        <input autocomplete="off" v-model="ed.title" class="ds-input" :class="{ bad: errMsg('title') || avail.title?.ok === false, good: avail.title?.ok }" placeholder="e.g. Erply Brands" @input="errors.title = ''">
+                        <input autocomplete="off" v-model="ed.title" class="ds-input" :class="{ bad: errMsg('title') || avail.title?.ok === false, good: avail.title?.ok }" placeholder="e.g. Customers" @input="errors.title = ''">
                         <div v-if="errMsg('title')" class="ds-err">{{ errMsg('title') }}</div>
                         <div v-else-if="avail.title === 'busy'" class="ds-help"><span class="spinner-border spinner-border-sm me-1"></span>Checking…</div>
                         <div v-else-if="avail.title?.ok" class="ds-ok"><i class="bi bi-check-circle-fill me-1"></i>Available</div>
@@ -457,7 +442,7 @@ const anyColError = computed(() => Object.keys(errors.value).some((k) => k.start
                     </div>
                     <div class="ds-f">
                         <label class="ds-label">URL name</label>
-                        <div class="ds-url" :class="{ bad: errMsg('slug') || avail.slug?.ok === false, good: avail.slug?.ok }"><span>/settings/data/</span><input autocomplete="off" v-model="ed.slug" placeholder="erply-brands" @input="ed.slugTouched = true; errors.slug = ''"></div>
+                        <div class="ds-url" :class="{ bad: errMsg('slug') || avail.slug?.ok === false, good: avail.slug?.ok }"><span>/settings/data/</span><input autocomplete="off" v-model="ed.slug" placeholder="customers" @input="ed.slugTouched = true; errors.slug = ''"></div>
                         <div v-if="errMsg('slug')" class="ds-err">{{ errMsg('slug') }}</div>
                         <div v-else-if="avail.slug === 'busy'" class="ds-help"><span class="spinner-border spinner-border-sm me-1"></span>Checking…</div>
                         <div v-else-if="avail.slug?.ok" class="ds-ok"><i class="bi bi-check-circle-fill me-1"></i>Available</div>
@@ -482,12 +467,12 @@ const anyColError = computed(() => Object.keys(errors.value).some((k) => k.start
             <template v-if="ed.config">
                 <h6 class="ds-panel-title mt-4"><span class="ds-step-no">2</span> Configure</h6>
                 <nav class="ds-steps">
-                    <button v-for="(t, i) in tabs" :key="t.key" type="button" :class="['ds-step', { active: tab === t.key }]" @click="tab = t.key">
+                    <button v-for="(t, i) in tabs" :key="t.key" type="button" :class="['ds-step', { active: tab === t.key }]" @click="tab = t.key; $event.currentTarget.scrollIntoView?.({ inline: 'center', block: 'nearest', behavior: 'smooth' })">
                         <span>{{ t.label }}</span>
                         <span v-if="t.count !== null" class="ds-step-count">{{ t.count }}</span>
                         <span v-if="t.key === 'columns' && anyColError" class="badge bg-danger ms-1">!</span>
                     </button>
-                    <button type="button" class="ds-prevbtn" @click="previewOpen = true"><i class="bi bi-eye"></i> Live preview</button>
+                    <button type="button" class="ds-prevbtn" @click="previewOpen = true"><i class="bi bi-eye"></i><span class="ds-prevtxt">Live preview</span></button>
                 </nav>
                 <div class="row g-3">
                     <div class="col-12"><div class="ds-panel ds-panel-body">
@@ -533,7 +518,7 @@ const anyColError = computed(() => Object.keys(errors.value).some((k) => k.start
 
                         <!-- Conditions -->
                         <div v-show="tab === 'conditions'">
-                            <ConditionBuilder v-model="ed.config.conditions" :columns="ed.config.columns" :status="ed.config.status" :can-push="ed.gate.push.supported" :can-pull="ed.gate.pull.supported" :table="ed.table_name" :enabled="ed.config.conditions_enabled !== false" @enable="ed.config.conditions_enabled = true" />
+                            <ConditionBuilder v-model="ed.config.conditions" :columns="ed.config.columns" :status="ed.config.status" :table="ed.table_name" :enabled="ed.config.conditions_enabled !== false" @enable="ed.config.conditions_enabled = true" />
                         </div>
 
                         <!-- Settings -->
@@ -542,21 +527,6 @@ const anyColError = computed(() => Object.keys(errors.value).some((k) => k.start
                             <div v-if="errMsg('config.menu.icon') || errMsg('config.menu.section') || errMsg('config.form.add') || errMsg('config.toggles')" class="ds-err">{{ errMsg('config.menu.icon') || errMsg('config.menu.section') || errMsg('config.form.add') || errMsg('config.toggles') }}</div>
                         </div>
 
-                        <!-- Sync -->
-                        <div v-show="tab === 'sync'">
-                            <p class="text-muted small mb-3">Sync buttons only appear on the screen while Settings allow them (the switch is on and Erply / Shopify is configured). Listing, adding, editing and deleting never depend on this.</p>
-                            <div v-for="s in syncCaps" :key="s.key" class="mb-3">
-                                <template v-if="ed.gate[s.cap].supported">
-                                    <div class="form-check form-switch">
-                                        <input autocomplete="off" :id="'crud-' + s.key" v-model="ed.config.sync[s.key].enabled" class="form-check-input" type="checkbox" :disabled="!ed.gate[s.cap].available && !ed.config.sync[s.key].enabled">
-                                        <label :for="'crud-' + s.key" class="form-check-label">{{ s.label }} <span class="text-muted">({{ ed.gate[s.cap].entity }})</span></label>
-                                    </div>
-                                    <div v-if="!ed.gate[s.cap].available" class="ds-help ds-paused"><i class="bi bi-pause-circle"></i> {{ ed.gate[s.cap].reason }} <SmartLink href="/settings">Open Settings</SmartLink></div>
-                                </template>
-                                <div v-else class="text-muted small"><i class="bi bi-slash-circle"></i> {{ s.label }}: not available for this table.</div>
-                            </div>
-                            <div v-if="errMsg('config.sync.shopify_push') || errMsg('config.sync.erply_pull')" class="text-danger small">{{ errMsg('config.sync.shopify_push') || errMsg('config.sync.erply_pull') }}</div>
-                        </div>
                     </div></div>
 
                 </div>
@@ -621,7 +591,6 @@ const anyColError = computed(() => Object.keys(errors.value).some((k) => k.start
 .ds-tag i { font-size: .6rem; margin-right: 3px; }
 .ds-ro { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; color: #b45309; background: rgba(217, 119, 6, .10); }
 .ds-tag-off { color: var(--text-muted); background: rgba(100, 116, 139, .14); }
-.ds-paused { color: #b45309; font-size: .78rem; margin-top: 4px; }
 .ds-actions { display: flex; gap: 6px; margin-top: auto; padding-top: 10px; border-top: 1px dashed var(--card-border); }
 .ds-pill { font-size: .66rem; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; padding: 3px 9px; border-radius: 999px; }
 .ds-pill.on { color: #047857; background: rgba(16, 185, 129, .14); }
@@ -787,6 +756,53 @@ const anyColError = computed(() => Object.keys(errors.value).some((k) => k.start
     .ds-cols td.ds-c::before { display: inline !important; margin: 0 !important; }
     .ds-cols td.ds-none { display: none; }
     .ds-cols td:nth-child(3) .form-control, .ds-cols .ds-type { width: 100%; min-width: 0; }
+}
+/* ---- phones: compact editor (header, Basics, tabs, column cards, save bar) ---- */
+@media (max-width: 767.98px) {
+    .ds.container-fluid { padding-left: 10px; padding-right: 10px; }
+    .ds-hero-sm { padding: 2px 0; margin-bottom: 10px; gap: 10px; border: 0; background: transparent; flex-wrap: nowrap; }
+    .ds-hero-sm .ds-chip-sm { display: none; }
+    .ds-hero-sm .ds-back { width: 40px; height: 40px; padding: 0; justify-content: center; }
+    .ds-hero-sm .ds-back span { display: none; }
+    .ds-hero-sm .ds-title { font-size: 1.1rem; }
+    .ds-hero-sm .ds-sub { font-size: .8rem; line-height: 1.35; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+
+    .ds-panel { padding: 12px; margin-bottom: 12px; }
+    .ds-panel-body { padding: 10px; }
+    .ds-panel-title { margin-bottom: 10px; }
+    .ds-fields { gap: 10px; }
+    .ds-f { flex: 1 1 100%; min-width: 0; }
+    .ds-f-pp { flex: 1 1 0; min-width: 0; }
+    .ds-f-sm { flex: 0 0 auto; min-width: 0; }
+    .ds-f-pp .ds-seg { display: flex; }
+    .ds-f-pp .ds-seg button { flex: 1 1 0; min-width: 0; padding: 0 4px; }
+    .ds-input, .ds-url { height: 42px; font-size: 16px; }
+    .ds-url span { max-width: 46%; padding: 0 8px; font-size: .72rem; overflow: hidden; text-overflow: ellipsis; }
+    .ds-url input { font-size: 16px; }
+    .ds-seg, .ds-toggle { height: 42px; }
+    .ds-ok, .ds-err, .ds-help { margin-top: 3px; }
+
+    .ds-steps { position: sticky; top: 0; z-index: 4; margin-bottom: 12px; scrollbar-width: none; }
+    .ds-steps::-webkit-scrollbar { display: none; }
+    .ds-step { padding: 8px 12px; font-size: .88rem; }
+    .ds-prevbtn { position: sticky; right: 0; flex: none; width: 36px; height: 36px; padding: 0; justify-content: center; box-shadow: -8px 0 8px -2px var(--card-bg); }
+    .ds-prevtxt { display: none; }
+
+    .ds-cols tr { padding: 10px 10px 6px 36px; margin-bottom: 10px; }
+    .ds-cols td.ds-grip { left: 6px; top: 8px; width: 24px; }
+    .ds-cols td.ds-name { padding-bottom: 6px !important; margin-bottom: 4px; border-bottom: 1px dashed var(--card-border) !important; }
+    .ds-cols td.ds-c[data-label="Form"] { display: block; width: 100%; margin: 0; }
+    .ds-cols td.ds-c[data-label="Form"]::before { display: block !important; margin-bottom: 3px !important; }
+    .ds-cols td.ds-c[data-label="Form"] .ds-form { width: 100%; min-width: 0; }
+    /* the Yes/No options become compact pills: [tick] Label */
+    .ds-cols td.ds-c:not([data-label="Form"]) { flex-direction: row-reverse; justify-content: flex-end; gap: 6px; margin: 3px 6px 3px 0; padding: 5px 10px !important; border: 1px solid var(--card-border) !important; border-radius: 999px; }
+    .ds-cols td.ds-c::before { font-size: .74rem !important; letter-spacing: 0 !important; text-transform: none !important; }
+    .ds-legend { display: none; }
+
+    .ds-savebar { bottom: calc(var(--bn-h, 58px) + env(safe-area-inset-bottom)); flex-wrap: nowrap; justify-content: stretch; gap: 8px; padding: 8px 10px; margin-top: 12px; }
+    .ds-savebar > span { display: none; }
+    .ds-savebar .btn { flex: 1 1 0; height: 42px; margin: 0 !important; }
+    .ds-savebar .btn-primary { order: 2; flex: 2 1 0; }
 }
 .ds :deep(.btn) { border-radius: 999px; }
 .ds :deep(.btn-sm) { padding-left: 14px; padding-right: 14px; }

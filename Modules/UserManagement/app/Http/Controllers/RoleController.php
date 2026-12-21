@@ -125,6 +125,11 @@ class RoleController extends Controller
         $isMine = $role->slug === Auth::user()->role;
         $oldName = $role->name;
 
+        // A role that still has users cannot be switched off (they would be locked out); move them to another role first.
+        if (! $role->is_super && ! $isMine && $role->is_active && ! $request->boolean('is_active') && ($n = $role->users()->count()) > 0) {
+            return redirect('/roles')->with('flash_message', 'Reassign the '.$n.' user(s) on this role before making it inactive.')->with('flash_type', 'danger');
+        }
+
         DB::transaction(function () use ($role, $data, $request, $isMine) {
             $role->name = $data['name'];
             $role->description = $data['description'] ?? null;
@@ -144,6 +149,33 @@ class RoleController extends Controller
         app(ActivityLogger::class)->info("Role \"{$oldName}\" updated", 'role', ['slug' => $role->slug, 'by' => Auth::user()->username]);
 
         return redirect('/roles')->with('flash_message', 'Role updated successfully.')->with('flash_type', 'success');
+    }
+
+    /** Switch a role Active / Inactive from the list. Inactive roles are not offered when creating or editing users. */
+    public function toggle(Request $request)
+    {
+        $role = Role::find((int) $request->input('id'));
+        if (! $role) {
+            return redirect('/roles')->with('flash_message', 'Role not found.')->with('flash_type', 'danger');
+        }
+        if (! $this->canModify($role)) {
+            abort(403, 'Built-in roles can only be changed by the system user.');
+        }
+        if ($role->is_super || $role->slug === Auth::user()->role) {
+            return redirect('/roles')->with('flash_message', 'This role cannot be made inactive (full-access role, or the role you are signed in with).')->with('flash_type', 'danger');
+        }
+
+        if ($role->is_active && ($n = $role->users()->count()) > 0) {
+            return redirect('/roles')->with('flash_message', 'Reassign the '.$n.' user(s) on "'.$role->name.'" before making it inactive.')->with('flash_type', 'danger');
+        }
+
+        $role->is_active = ! $role->is_active;
+        $role->save();
+        $state = $role->is_active ? 'activated' : 'deactivated';
+        \App\Support\OpsAlerts::accessChanged("Role \"{$role->name}\" {$state}", (string) Auth::user()->username, 'role');
+        app(ActivityLogger::class)->info("Role \"{$role->name}\" {$state}", 'role', ['slug' => $role->slug, 'by' => Auth::user()->username]);
+
+        return redirect('/roles')->with('flash_message', 'Role "'.$role->name.'" is now '.($role->is_active ? 'active' : 'inactive').'.')->with('flash_type', 'success');
     }
 
     public function destroy(Request $request)
@@ -193,6 +225,35 @@ class RoleController extends Controller
         app(ActivityLogger::class)->info("Role \"{$role->name}\" restored", 'role', ['slug' => $role->slug, 'by' => Auth::user()->username]);
 
         return redirect('/roles')->with('flash_message', 'Role restored.')->with('flash_type', 'success');
+    }
+
+    /**
+     * Live "is this role name free?" check for the role form. Same rule as store/update: names are unique
+     * within the company (deleted roles count, they can be restored) and cannot reuse a built-in role name.
+     */
+    public function checkName(Request $request)
+    {
+        $name = trim((string) $request->query('name', ''));
+        $role = $request->filled('id') ? Role::withTrashed()->find((int) $request->query('id')) : null;
+        $companyId = (int) ($role?->company_id ?? $this->companyId());
+        if ($name === '') {
+            return response()->json(['taken' => false, 'message' => null]);
+        }
+
+        $same = fn ($q) => $q->whereRaw('LOWER(name) = ?', [mb_strtolower($name)])->when($role, fn ($w) => $w->where('id', '!=', $role->id));
+        $mine = $same(Role::withTrashed()->where('company_id', $companyId))->first();
+        if ($mine) {
+            $company = (string) app(CurrentCompany::class)->current()?->name;
+
+            return response()->json(['taken' => true, 'message' => $mine->trashed()
+                ? 'A deleted role with this name exists in this company. Restore it from "Show deleted" or pick another name.'
+                : 'A role named "'.$mine->name.'" already exists in '.($company ?: 'this company').'.']);
+        }
+        if ($same(Role::withTrashed()->whereNull('company_id')->where('is_system_user', true))->exists()) {
+            return response()->json(['taken' => true, 'message' => 'This name is reserved for a built-in role.']);
+        }
+
+        return response()->json(['taken' => false, 'message' => null]);
     }
 
     private function companyId(): int

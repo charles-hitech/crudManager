@@ -42,10 +42,16 @@ class AppSetting extends Model
         'encrypted_columns',
         // Settings > General: Data Protection monitoring (scan + warning banner) on / off. Encrypted data stays readable either way.
         'data_protection_enabled',
+        // Settings > General: browser inspect / DevTools / view-source allowed. On unless '0' (read on the login page too).
+        'allow_inspect',
+        // Settings > General: days "Keep me signed in on this device" lasts (read on the login page too).
+        'remember_days',
         // Master switch for one database per company (super admin only).
         'multitenancy_enabled',
         // System Monitor auto refresh (super admin only).
         'system_monitor_auto_refresh', 'system_monitor_refresh_seconds',
+        // Sign-in protection (Login Security > Protection settings): read before anybody is signed in, so one value for every company.
+        'login_lock_after', 'login_block_after', 'login_block_local', 'login_unblock_after_hours',
         // "Run migrations" button on System Monitor > Database: on until this time (system super admin switches it on/off).
         'ui_migrate_until', 'migrations_auto_off_minutes', 'db_lock_tools_until', 'db_tools_auto_lock_minutes',
         // System Monitor > Security: badge numbers of the last scan.
@@ -55,8 +61,6 @@ class AppSetting extends Model
         'backup_remote_enabled', 'backup_remote_driver', 'backup_remote_host', 'backup_remote_port', 'backup_remote_username', 'backup_remote_root', 'backup_remote_ssl', 'backup_remote_passive', 'backup_remote_keep_count', 'backup_remote_keep_days', 'backup_remote_password', 'backup_remote_key',
         // Incoming request limits per minute and IP (super admin only): see App\Support\RequestLimits.
         'rl_login', 'rl_sensitive', 'rl_monitor', 'rl_general',
-        // Login protection (Settings > General): lock after N wrong sign-ins, block the IP for good after M (0 = never), block local IPs too (testing).
-        'login_lock_after', 'login_block_after', 'login_block_private',
     ];
 
     /**
@@ -67,6 +71,18 @@ class AppSetting extends Model
     public static function ruleOn(string $key): bool
     {
         return static::get($key) !== '0';
+    }
+
+    /** Whether browsers may inspect the page (right-click, F12, view source, DevTools). On unless explicitly off. */
+    public static function inspectAllowed(): bool
+    {
+        return static::get('allow_inspect') !== '0';
+    }
+
+    /** Days the "Keep me signed in on this device" cookie lasts: 1-365, 30 when unset or invalid. */
+    public static function rememberDays(): int
+    {
+        return max(1, min(365, (int) static::get('remember_days') ?: 30));
     }
 
     /** Data Protection monitoring (risk scan + banner). On unless explicitly off. */

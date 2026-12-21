@@ -35,6 +35,26 @@ class SecurityHeaders
             }
         }
         $h->remove('X-Powered-By');
+
+        // Inspect blocked (Settings > General): drop the response headers technology-detect tools read.
+        try {
+            $hide = ! \Modules\Settings\Models\AppSetting::inspectAllowed();
+        } catch (\Throwable) {
+            $hide = false; // settings table not reachable: leave the headers alone
+        }
+        if ($hide) {
+            foreach (array_keys($h->all()) as $name) {
+                if (str_starts_with($name, 'x-inertia-devtools')) { // Inertia dev-tools ids only: X-Inertia, X-Inertia-Location etc. are needed by the client
+                    $h->remove($name);
+                }
+            }
+            // Inertia adds "Vary: X-Inertia". Every Inertia request also sends X-Requested-With, so varying on that keeps caches correct.
+            if ($h->has('Vary')) {
+                $vary = array_map('trim', explode(',', implode(',', $h->all('vary'))));
+                $vary = array_values(array_unique(array_map(fn ($v) => strcasecmp($v, 'X-Inertia') === 0 ? 'X-Requested-With' : $v, array_filter($vary))));
+                $h->set('Vary', implode(', ', $vary));
+            }
+        }
         if (! headers_sent()) {
             header_remove('X-Powered-By'); // the one PHP itself adds (expose_php)
         }

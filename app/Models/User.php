@@ -171,9 +171,10 @@ class User extends Authenticatable
         return $this->belongsToMany(Company::class, 'company_user');
     }
 
-    public function setEmailAttribute(string $value): void
+    public function setEmailAttribute(?string $value): void
     {
-        $this->attributes['email'] = mb_strtolower(trim($value));
+        $value = $value === null ? '' : mb_strtolower(trim($value));
+        $this->attributes['email'] = $value === '' ? null : $value;
     }
 
     public function setUsernameAttribute(?string $value): void

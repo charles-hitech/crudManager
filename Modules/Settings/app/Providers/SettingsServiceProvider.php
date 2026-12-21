@@ -9,7 +9,6 @@ use RecursiveIteratorIterator;
 
 class SettingsServiceProvider extends ServiceProvider
 {
-
     protected string $name = 'Settings';
 
     protected string $nameLower = 'settings';
@@ -65,7 +64,7 @@ class SettingsServiceProvider extends ServiceProvider
      */
     protected function registerCommands(): void
     {
-        $this->commands([\Modules\Settings\Console\Commands\EncryptColumnsCommand::class, \Modules\Settings\Console\Commands\UnblockLoginIpCommand::class]);
+        $this->commands([\Modules\Settings\Console\Commands\EncryptColumnsCommand::class]);
     }
 
     /**
@@ -130,7 +129,6 @@ class SettingsServiceProvider extends ServiceProvider
         $this->publishes([$sourcePath => $viewPath], ['views', $this->nameLower.'-module-views']);
 
         $this->loadViewsFrom(array_merge($this->getPublishableViewPaths(), [$sourcePath]), $this->nameLower);
-
     }
 
     /**

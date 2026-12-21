@@ -30,7 +30,7 @@ class SidebarComposer
     }
 
     /** Menus a super admin always sees: they are never assignable to a company (CompanyController::SUPER_ONLY). */
-    private const ALWAYS_FOR_SUPER = ['companies', 'system-monitor', 'security', 'login-security', 'database-manage', 'settings-data-studio', 'settings-socket', 'settings-push', 'settings-ai'];
+    private const ALWAYS_FOR_SUPER = ['companies', 'system-monitor', 'security', 'database-manage', 'settings-data-studio', 'settings-socket', 'settings-push', 'settings-ai', 'login-security'];
 
     /**
      * Visible menu sections (keyed by section name) plus the active mode.
@@ -82,8 +82,11 @@ class SidebarComposer
         $sections = [];
 
         foreach ($items as $item) {
-            if (! empty($item->requires_setting) && ($settings[$item->requires_setting] ?? '0') !== '1') {
-                continue;
+            if (! empty($item->requires_setting)) {
+                $req = $item->requires_setting;
+                if (($settings[$req] ?? '0') !== '1') {
+                    continue;
+                }
             }
 
             $sections[$item->section][] = $item;

@@ -388,6 +388,10 @@ function labelTables() {
                     const l = labels[i];
                     if (l) { if (cell.getAttribute('data-label') !== l) cell.setAttribute('data-label', l); }
                     else cell.removeAttribute('data-label');
+                    // A labelled cell with nothing to show (blank or just a dash) is hidden in the phone card
+                    const txt = cell.textContent.replace(/\s+/g, '').replace(/^[—–-]+$/, '');
+                    const empty = !!l && !txt && !cell.querySelector('input, button, img, svg, select, textarea, .badge, [class*="pill"]');
+                    if (empty) { if (!cell.hasAttribute('data-empty')) cell.setAttribute('data-empty', '1'); } else cell.removeAttribute('data-empty');
                 });
             });
         });
@@ -406,7 +410,7 @@ onBeforeUnmount(() => { labelObserver?.disconnect(); cancelAnimationFrame(labelF
 const TAB_COUNT = 3;
 const SECTION_ICONS = { Dashboard: 'speedometer2', Logs: 'journal-text', Setting: 'gear', Data: 'database', Admin: 'shield-lock', Analytics: 'graph-up' };
 const sectionIcon = (s) => SECTION_ICONS[s.name] ?? s.items[0]?.icon ?? 'grid';
-const TAB_PREF = ['Dashboard', 'Logs', 'Setting'];
+const TAB_PREF = ['Dashboard'];
 const tabSections = computed(() => {
     const all = nav.value.sections;
     if (all.length <= TAB_COUNT + 1) return all;
@@ -521,6 +525,27 @@ function sheetSwitch(id) { sheet.value = null; switchCompany(id); }
 // ---- List tables fill exactly the space left on screen, so the page itself does not scroll ----
 // Each list table sits in a .table-responsive. Its max-height is set to: viewport height, minus where it
 // starts, minus everything that comes after it (pagination, footer, padding). Only the table scrolls.
+// Height of everything that comes after `el` in the page flow (following siblings of it and of its parents, plus the parents' bottom
+// padding). Measured from the elements, not from document.scrollHeight: that is never smaller than the window, so a short page
+// counted its empty space as "below the table" and the table collapsed to its minimum height.
+function spaceBelow(el) {
+    const num = (v) => parseFloat(v) || 0;
+    const cs0 = getComputedStyle(el);
+    let sum = num(cs0.marginBottom);
+    for (let node = el; node && node !== document.body; node = node.parentElement) {
+        for (let sib = node.nextElementSibling; sib; sib = sib.nextElementSibling) {
+            const s = getComputedStyle(sib);
+            if (s.display === 'none' || ['fixed', 'absolute'].includes(s.position)) continue;
+            sum += sib.getBoundingClientRect().height + num(s.marginTop) + num(s.marginBottom);
+        }
+        const p = node.parentElement;
+        if (p && p !== document.body) {
+            const ps = getComputedStyle(p);
+            sum += num(ps.paddingBottom) + num(ps.borderBottomWidth) + num(ps.marginBottom);
+        }
+    }
+    return sum;
+}
 let fitFrame = 0;
 let fitObserver = null;
 function fitTables() {
@@ -528,14 +553,18 @@ function fitTables() {
     fitFrame = requestAnimationFrame(() => {
         const doc = document.documentElement;
         document.querySelectorAll('.table-responsive').forEach((el) => {
-            if (isPhone.value) { el.style.maxHeight = 'none'; return; } // phones show cards, the page scrolls
+            if (isPhone.value) { el.style.maxHeight = 'none'; el.style.minHeight = ''; return; } // phones show cards, the page scrolls
             if (!el.querySelector(':scope > table[data-coltoggle]')) return;
-            if (el.hasAttribute('data-nofit')) { el.style.maxHeight = 'none'; return; } // page opted out: show every row
+            if (el.hasAttribute('data-nofit')) { el.style.maxHeight = 'none'; el.style.minHeight = ''; return; } // page opted out: show every row
+            if (!el.offsetParent) { el.style.minHeight = ''; return; } // hidden (inactive tab): measure when it is shown
             const rect = el.getBoundingClientRect();
-            const bottomInDoc = rect.bottom + window.scrollY;
-            const below = doc.scrollHeight - bottomInDoc; // pagination, footer, padding under the table
+            const below = spaceBelow(el); // pagination, footer, padding under the table
             const room = window.innerHeight - rect.top - below - 4;
-            el.style.maxHeight = Math.max(260, Math.floor(room)) + 'px';
+            const h = Math.max(260, Math.floor(room)) + 'px';
+            el.style.maxHeight = h;
+            // Same value as the minimum: the table box keeps its height when a filter leaves only a few rows, so the
+            // pagination below does not jump up.
+            el.style.minHeight = h;
         });
     });
 }
@@ -620,10 +649,10 @@ router.on('finish', () => nextTick(fitTables));
                     <span class="topbar-brand-text d-none d-xl-flex"><span class="topbar-brand-name">{{ brand.name }}</span><span class="topbar-brand-sub">Integration Suite</span></span>
                 </SmartLink>
                 <!-- Which company and which mode you are working in: one clear badge. -->
-                <div class="ctx-badge d-none d-md-inline-flex">
-                    <span v-if="company.current" class="ctx-company" :title="company.current.name"><span class="ctx-company-name">{{ company.current.name }}</span></span>
+                <div class="ctx-badge d-inline-flex">
+                    <span v-if="company.current" class="ctx-company" :title="company.current.name"><i class="bi bi-building"></i><span class="ctx-company-name">{{ company.current.name }}</span></span>
                     <span v-if="company.current" class="ctx-sep d-none d-xxl-block"></span>
-                    <span :class="['ctx-mode', 'd-none', 'd-xxl-inline-flex', nav.mode === 'live' ? 'live' : 'demo']" :title="nav.mode === 'live' ? 'Live mode: changes affect your real stores' : 'Demo mode: safe test data'"><span class="dot"></span>{{ nav.mode === 'live' ? 'Live' : 'Demo' }}</span>
+                    <span :class="['ctx-mode', nav.mode === 'live' ? 'live' : 'demo']" :title="nav.mode === 'live' ? 'Live mode: changes affect your real stores' : 'Demo mode: safe test data'"><span class="dot"></span>{{ nav.mode === 'live' ? 'Live' : 'Demo' }}</span>
                 </div>
             </div>
             <nav class="topbar-nav d-none d-lg-flex" @click.stop>

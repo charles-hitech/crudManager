@@ -203,6 +203,14 @@ class LoginDevices
     /** "Chrome on Windows" from a user agent. */
     public static function label(string $ua): string
     {
+        ['browser' => $browser, 'os' => $os] = self::parts($ua);
+
+        return "{$browser} on {$os}";
+    }
+
+    /** @return array{browser: string, os: string} */
+    public static function parts(string $ua): array
+    {
         $browser = match (true) {
             (bool) preg_match('~Edg(e|A|iOS)?/~', $ua) => 'Edge',
             (bool) preg_match('~OPR/|Opera~', $ua) => 'Opera',
@@ -220,6 +228,6 @@ class LoginDevices
             default => 'unknown system',
         };
 
-        return "{$browser} on {$os}";
+        return ['browser' => $browser, 'os' => $os];
     }
 }

@@ -44,6 +44,7 @@ class ReverbSettingsController extends Controller
             'public_host' => ['nullable', 'string', 'max:255', 'regex:/^[A-Za-z0-9.\-]+$/'],
             'public_port' => ['nullable', 'integer', 'between:1,65535'],
             'public_scheme' => ['nullable', 'in:http,https'],
+            'auto_start' => ['nullable', 'boolean'],
         ]);
 
         if (filled($data['app_key'] ?? null) && (blank($data['app_id'] ?? null) || blank($data['host'] ?? null) || blank($data['port'] ?? null))) {
@@ -56,7 +57,7 @@ class ReverbSettingsController extends Controller
 
         // What changed, by name; secret only as "changed" (never its value).
         $changed = [];
-        foreach (['app_id', 'app_key', 'host', 'port', 'scheme', 'public_host', 'public_port', 'public_scheme'] as $f) {
+        foreach (['app_id', 'app_key', 'host', 'port', 'scheme', 'public_host', 'public_port', 'public_scheme', 'auto_start'] as $f) {
             if ((string) ($before[$f] ?? '') !== (string) ($after[$f] ?? '')) {
                 $changed[] = $f;
             }

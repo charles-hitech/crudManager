@@ -114,14 +114,14 @@ function dateOf(day, month, year, now) {
 }
 
 /**
- * Pulls "shopify" / "erply" and a period out of a phrase.
- * @returns {{ module: 'all'|'erply'|'shopify', range: string|null, from?: string, to?: string }}
+ * Pulls a period out of a phrase.
+ * @returns {{ module: 'all', range: string|null, from?: string, to?: string }}
  *   range is a preset key (today, yesterday, 30m, 1h, 6h, 12h, 24h, 7d, 14d, 30d), "custom" (with from / to as YYYY-MM-DD)
  *   or null when the phrase names no period, so each report can use its own default.
  */
 export function parseAnalyticsPhrase(text, now = new Date()) {
     const q = normalize(text);
-    const module = /\bshopify\b/.test(q) ? 'shopify' : /\berply\b/.test(q) ? 'erply' : 'all';
+    const module = 'all';
     const custom = (from, to) => ({ module, range: 'custom', from: ymd(from), to: ymd(to) });
     const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
 

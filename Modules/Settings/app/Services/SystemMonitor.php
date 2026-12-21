@@ -21,9 +21,6 @@ class SystemMonitor
 
     private const CACHE_TTL = 300; // seconds, heavy blocks (table sizes, folder sizes, cron)
 
-    /** Product related tables (a subset of config/tenancy.php 'tables'). */
-    public const PRODUCT_TABLES = [];
-
     /** Where the Linux process info lives. Only tests change it (to a fixture folder). */
     public static string $procRoot = '/proc';
 
@@ -551,7 +548,7 @@ class SystemMonitor
 
         $tables = collect($rows)->map(fn ($r) => [
             'name' => $r->tname, 'rows' => (int) $r->row_count, 'data' => (int) $r->data_bytes, 'index' => (int) $r->index_bytes,
-            'total' => (int) $r->data_bytes + (int) $r->index_bytes, 'product' => in_array($r->tname, self::PRODUCT_TABLES, true),
+            'total' => (int) $r->data_bytes + (int) $r->index_bytes,
         ])->sortByDesc('total')->values()->all();
 
         return [

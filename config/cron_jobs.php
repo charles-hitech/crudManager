@@ -2,7 +2,7 @@
 
 /*
 | Jobs the in-app scheduler can run. Enabled flag + interval are edited in
-| Settings -> Cron Jobs (stored in app_settings), so the server only needs:
+| Settings -> Integration -> Cron Jobs (stored in app_settings), so the server only needs:
 |   * * * * * cd /path/to/app && php artisan schedule:run >> /dev/null 2>&1
 | `url` is the key-protected HTTP endpoint for hosts that can only call URLs.
 */
@@ -12,7 +12,6 @@ return [
     // Sub-minute intervals Laravel's scheduler supports (needs the every-minute cron line; see App\Support\CronJobs).
     'seconds' => [5, 10, 15, 20, 30],
 
-    // Dashboard "Last Sync Times" entity_type (sync_state) -> the cron job that keeps it up to date.
     'entities' => [],
 
     'jobs' => [

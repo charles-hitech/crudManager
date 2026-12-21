@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Http\Middleware\RequireMasterPin;
 use App\Models\User;
+use App\Support\Totp;
 use App\Support\TwoFactor;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
@@ -194,7 +195,7 @@ class MasterPinAndTwoFactorTest extends TestCase
     {
         $user = $this->user();
         $secret = TwoFactor::newSecret();
-        $code = \App\Support\Totp::code($secret, \App\Support\Totp::step());
+        $code = Totp::currentCode($secret);
 
         $this->assertTrue(TwoFactor::verify($user, $secret, $code));
         $this->assertFalse(TwoFactor::verify($user, $secret, $code), 'the same code must not work twice');
@@ -206,7 +207,7 @@ class MasterPinAndTwoFactorTest extends TestCase
         $secret = TwoFactor::newSecret();
 
         // 000000 could in theory be the right code (3 of 1,000,000 in the time window); skip it if it is.
-        if (\App\Support\Totp::code($secret, \App\Support\Totp::step()) !== '000000') {
+        if (Totp::currentCode($secret) !== '000000') {
             $this->assertFalse(TwoFactor::verify($user, $secret, '000000'));
         }
         $this->assertFalse(TwoFactor::verify($user, $secret, ''));
@@ -218,7 +219,7 @@ class MasterPinAndTwoFactorTest extends TestCase
     {
         $user = $this->user();
         $secret = TwoFactor::newSecret();
-        $code = \App\Support\Totp::code($secret, \App\Support\Totp::step());
+        $code = Totp::currentCode($secret);
 
         $this->assertTrue(TwoFactor::verify($user, $secret, substr($code, 0, 3).' '.substr($code, 3)));
     }

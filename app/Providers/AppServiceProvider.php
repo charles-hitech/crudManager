@@ -2,6 +2,7 @@
 
 namespace App\Providers;
 
+use App\Support\Modules\ModuleRegistry;
 use App\View\Composers\SidebarComposer;
 use App\Support\RequestLimits;
 use Illuminate\Cache\RateLimiting\Limit;
@@ -25,7 +26,18 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
-        //
+        $this->app->singleton(ModuleRegistry::class, fn () => new ModuleRegistry(
+            base_path('Modules'),
+            base_path('modules_statuses.json'),
+        ));
+
+        // Every enabled module (modules_statuses.json) registers its own Modules\<Name>\Providers\<Name>ServiceProvider.
+        $registry = $this->app->make(ModuleRegistry::class);
+        foreach ($registry->enabled() as $name) {
+            if (class_exists($provider = $registry->providerClass($name))) {
+                $this->app->register($provider);
+            }
+        }
     }
 
     /**

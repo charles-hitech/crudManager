@@ -16,7 +16,7 @@ class SqlQueryToolTest extends TestCase
     private function refused(string $sql): string
     {
         try {
-            SqlQueryGuard::check($sql, 'erply_to_shopify');
+            SqlQueryGuard::check($sql, 'crud_manager');
         } catch (SchemaChangeException $e) {
             return $e->getMessage();
         }
@@ -43,7 +43,7 @@ class SqlQueryToolTest extends TestCase
             "SELECT REPLACE(message, 'a', 'b') AS m, updated_at, created_at FROM activity_log -- trailing comment",
             "SELECT 'DROP TABLE users; INTO OUTFILE' AS words",
         ] as $sql) {
-            $this->assertNotEmpty(SqlQueryGuard::check($sql, 'erply_to_shopify')['sql'], $sql);
+            $this->assertNotEmpty(SqlQueryGuard::check($sql, 'crud_manager')['sql'], $sql);
         }
     }
 
@@ -60,14 +60,14 @@ class SqlQueryToolTest extends TestCase
 
     public function test_comments_never_reach_the_database_so_hidden_commands_in_them_do_not_run(): void
     {
-        $r = SqlQueryGuard::check('SELECT * FROM activity_log /*!50000 ; DROP TABLE x */ -- ; DELETE FROM y', 'erply_to_shopify');
+        $r = SqlQueryGuard::check('SELECT * FROM activity_log /*!50000 ; DROP TABLE x */ -- ; DELETE FROM y', 'crud_manager');
         $this->assertSame('SELECT * FROM activity_log', $r['sql']);
     }
 
     public function test_protected_tables_and_system_schemas_are_refused_however_they_are_written(): void
     {
         foreach ([
-            'SELECT * FROM users', 'SELECT * FROM `users`', 'SELECT * FROM erply_to_shopify.users', 'select * from USERS',
+            'SELECT * FROM users', 'SELECT * FROM `users`', 'SELECT * FROM crud_manager.users', 'select * from USERS',
             'SELECT * FROM activity_log WHERE id IN (SELECT id FROM users)', 'SELECT * FROM settings', 'SELECT * FROM app_settings',
             'SELECT * FROM information_schema.TABLES', 'SELECT * FROM mysql.user', 'SELECT * FROM other_db.activity_log', 'SELECT * FROM personal_access_tokens',
         ] as $sql) {
@@ -77,7 +77,7 @@ class SqlQueryToolTest extends TestCase
 
     public function test_only_plain_single_table_results_can_be_deleted_from(): void
     {
-        $ok = fn ($sql) => SqlQueryGuard::check($sql, 'erply_to_shopify');
+        $ok = fn ($sql) => SqlQueryGuard::check($sql, 'crud_manager');
         $this->assertSame('activity_log', $ok('SELECT * FROM activity_log')['table']);
         $this->assertSame('activity_log', $ok("SELECT id, message FROM `activity_log` a WHERE a.level = 'error' ORDER BY id DESC LIMIT 20")['table']);
         foreach ([

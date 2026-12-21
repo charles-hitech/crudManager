@@ -71,7 +71,7 @@ class SpaRoutesTest extends TestCase
                 continue;
             }
             $path = '/'.ltrim(preg_replace('#/\{[^}]+\}.*$#', '', $route->uri()), '/');
-            // A detail route like shopify/products/{id} is reached through its prefix; the list page itself must match exactly.
+            // A detail route like items/{id} is reached through its prefix; the list page itself must match exactly.
             if (! $this->isSpaPath($path, $exact, $prefixes) && ! $this->isSpaPath($path.'/', $exact, $prefixes)) {
                 $missing[] = $route->uri();
             }

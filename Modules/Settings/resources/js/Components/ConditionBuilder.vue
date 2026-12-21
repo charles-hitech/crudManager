@@ -10,8 +10,6 @@ const props = defineProps({
     modelValue: { type: Array, required: true },
     columns: { type: Array, required: true }, // the widget's config columns [{ name, label, field_type, options }]
     status: { type: Object, default: null }, // config.status ({ column, values }) so a status value is picked from a list
-    canPush: Boolean,
-    canPull: Boolean,
     table: { type: String, default: '' }, // for the "shows N of M rows" preview
     enabled: { type: Boolean, default: true }, // the screen's "Apply conditions" master switch
 });
@@ -19,7 +17,7 @@ const emit = defineEmits(['enable']);
 
 const SCOPES = [
     { key: 'list_filter', icon: 'funnel', tone: 'blue', where: 'The list', title: 'Only show rows…', hint: 'Rows that do not match are hidden from the list (and the counts, report and widgets).', example: 'Only rows where "Is POS customer" is No' },
-    { key: 'row_action', icon: 'lock', tone: 'amber', where: 'Row buttons', title: 'Allow an action only when…', hint: 'Edit, Delete, Push or Pull is offered only for rows that match.', example: 'Push only when "Shopify status" is not synced' },
+    { key: 'row_action', icon: 'lock', tone: 'amber', where: 'Row buttons', title: 'Allow an action only when…', hint: 'Edit or Delete is offered only for rows that match.', example: 'Delete only when "Status" is draft' },
     { key: 'field_visible', icon: 'eye', tone: 'green', where: 'Add / edit form', title: 'Show a field only when…', hint: 'A form field appears only while the rule matches.', example: 'Show "Company name" only when "Type" is business' },
     { key: 'validation', icon: 'asterisk', tone: 'rose', where: 'Saving', title: 'Make a field required when…', hint: 'Saving fails if the field is empty while the rule matches.', example: '"Email" is required when "Status" is active' },
 ];
@@ -38,8 +36,6 @@ const colOpts = computed(() => props.columns.map((c) => ({ value: c.name, label:
 const formColOpts = computed(() => props.columns.filter((c) => c.show_in_form && !c.readonly).map((c) => ({ value: c.name, label: c.label })));
 const actionOpts = computed(() => [
     { value: 'edit', label: 'Edit' }, { value: 'delete', label: 'Delete' },
-    ...(props.canPush ? [{ value: 'push', label: 'Push to Shopify' }] : []),
-    ...(props.canPull ? [{ value: 'pull', label: 'Pull from Erply' }] : []),
 ]);
 const actionName = (t) => actionOpts.value.find((a) => a.value === t)?.label ?? t;
 
@@ -106,14 +102,10 @@ function setOp(r, op) {
 }
 
 // ---- suggestions: one-click rules built from THIS screen's own columns ----
-const erplyId = computed(() => props.columns.find((c) => /^erply_.*_id$/.test(c.name))?.name);
 const statusCol = computed(() => (props.status?.column && byName.value[props.status.column] ? props.status.column : null));
 const SUGGESTIONS = computed(() => {
     const out = [];
     const mk = (id, title, c) => out.push({ id, title, c });
-    if (props.canPush && byName.value.shopify_sync_status) mk('push-unsynced', 'Push only when not yet synced', { scope: 'row_action', target: 'push', logic: 'AND', rules: [{ column: 'shopify_sync_status', op: '!=', value: 'synced' }] });
-    if (props.canPull && erplyId.value) mk('pull-has-id', 'Pull only when the row has an Erply id', { scope: 'row_action', target: 'pull', logic: 'AND', rules: [{ column: erplyId.value, op: 'not_null', value: '' }] });
-    if (byName.value.shopify_sync_status) mk('delete-unsynced', 'Do not delete rows already synced to Shopify', { scope: 'row_action', target: 'delete', logic: 'AND', rules: [{ column: 'shopify_sync_status', op: '!=', value: 'synced' }] });
     if (statusCol.value) {
         for (const v of (props.status.values ?? []).slice(0, 4)) mk('hide-' + v.value, `Hide “${v.label || v.value}” rows`, { scope: 'list_filter', target: '', logic: 'AND', rules: [{ column: statusCol.value, op: '!=', value: String(v.value) }] });
     }

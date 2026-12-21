@@ -1,0 +1,8 @@
+<?php
+
+use Illuminate\Support\Facades\Route;
+use Modules\{{NAME}}\Http\Controllers\{{NAME}}Controller;
+
+Route::middleware('auth')->group(function () {
+    Route::get('/{{LOWER}}', [{{NAME}}Controller::class, 'index'])->name('{{LOWER}}.index');
+});

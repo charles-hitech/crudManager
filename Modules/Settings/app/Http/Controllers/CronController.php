@@ -13,10 +13,13 @@ use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Modules\Core\Services\ActivityLogger;
 use Modules\Settings\Models\AppSetting;
+use Modules\Settings\Services\SchemaAudit;
 
 /** Settings -> Cron Jobs: edit built-in schedules, add/remove custom ones (command or URL), custom intervals. */
 class CronController extends Controller
 {
+    private const CATEGORY = 'cron';
+
     public function index()
     {
         return Inertia::render('Settings::Index', [
@@ -102,11 +105,43 @@ class CronController extends Controller
             fn ($j) => isset($values["cron_{$j['key']}_enabled"]) && ($values["cron_{$j['key']}_enabled"] === '1') !== CronJobs::enabled($j)
         );
         if ($switched && ($denied = RequireMasterPin::verify($request))) {
+            SchemaAudit::record($request, self::CATEGORY, 'pin_failed', 'Cron job switch not saved: master password missing or wrong', [], ActivityLogger::WARNING);
+
             return $denied;
+        }
+
+        // Work out what changed before it is overwritten, so each change can be audited.
+        $changes = [];
+        foreach (CronJobs::jobs() as $job) {
+            $k = $job['key'];
+            if (! isset($values["cron_{$k}_enabled"])) {
+                continue;
+            }
+            $label = $final[$k];
+            $on = $values["cron_{$k}_enabled"] === '1';
+            if ($on !== CronJobs::enabled($job)) {
+                $changes[] = [$on ? 'job_enabled' : 'job_disabled', "Cron job \"{$label}\" switched ".($on ? 'ON' : 'OFF'), ['job' => $k, 'label' => $label], ActivityLogger::WARNING];
+            }
+            $old = ['seconds' => CronJobs::seconds($job), 'minutes' => CronJobs::minutes($job), 'expr' => CronJobs::expr($job)];
+            $new = ['seconds' => (int) $values["cron_{$k}_seconds"], 'minutes' => (int) $values["cron_{$k}_minutes"], 'expr' => $values["cron_{$k}_expr"]];
+            if ($old !== $new) {
+                $fmt = fn ($s) => ($s['expr'] !== '' ? 'cron '.$s['expr'] : 'every '.$s['minutes'].' min').($s['seconds'] ? ' / '.$s['seconds'].'s' : '');
+                $changes[] = ['job_schedule', "Cron job \"{$label}\" schedule changed: ".$fmt($old).' -> '.$fmt($new), ['job' => $k, 'label' => $label, 'from' => $fmt($old), 'to' => $fmt($new)], ActivityLogger::INFO];
+            }
+            if (! empty($job['custom'])) {
+                $def = collect($defs)->firstWhere('key', $k);
+                if ($def && ($label !== $job['label'] || ($def['url'] ?? null) !== ($job['url'] ?? null))) {
+                    $changes[] = ['job_edited', "Cron job \"{$job['label']}\" edited (name / URL)", ['job' => $k, 'label' => $label], ActivityLogger::INFO];
+                }
+            }
         }
 
         AppSetting::setMany($values);
         CronJobs::saveCustomDefs($defs);
+
+        foreach ($changes as [$event, $message, $context, $level]) {
+            SchemaAudit::record($request, self::CATEGORY, $event, $message, $context, $level);
+        }
 
         return back()->with('flash_message', 'Cron schedule saved.')->with('flash_type', 'success');
     }
@@ -157,6 +192,9 @@ class CronController extends Controller
             "cron_{$def['key']}_seconds" => (string) ((int) ($data['seconds'] ?? 0)),
             "cron_{$def['key']}_expr" => trim((string) ($data['expr'] ?? '')),
         ]);
+        SchemaAudit::record($request, self::CATEGORY, 'job_added', "Cron job \"{$label}\" added (switched off)", [
+            'job' => $def['key'], 'label' => $label, 'type' => $data['type'], 'target' => $def['url'] ?? $def['command'] ?? '', 'minutes' => $data['minutes'],
+        ], ActivityLogger::INFO);
 
         return back()->with('flash_message', 'Cron job added (switched off). Turn it on with its switch; that asks for your master password.')->with('flash_type', 'success');
     }
@@ -171,6 +209,8 @@ class CronController extends Controller
         if ($key !== '') {
             $owner = CronJobs::companyForKey($key);
             if ($owner && $owner !== AppSetting::companyId()) {
+                SchemaAudit::record($request, self::CATEGORY, 'access_key_failed', 'Cron access key not saved: already used by another company', [], ActivityLogger::WARNING);
+
                 return back()->withErrors(['access_key' => 'This key is already used by another company. Generate a different one.']);
             }
         }
@@ -183,15 +223,21 @@ class CronController extends Controller
             }
         } catch (\Throwable $e) {
             app(ActivityLogger::class)->error('Cron access key save failed: '.$e->getMessage(), 'cron');
+            SchemaAudit::record($request, self::CATEGORY, 'access_key_failed', 'Cron access key save failed', [], ActivityLogger::ERROR);
 
             return back()->withErrors(['access_key' => 'Key could not be saved: '.$e->getMessage()]);
         }
 
+        // Never log the key itself.
+        SchemaAudit::record($request, self::CATEGORY, $key === '' ? 'access_key_cleared' : 'access_key_set', $key === '' ? 'Cron access key cleared (back to .env value)' : 'Cron access key changed', $key === '' ? [] : ['length' => strlen($key)], ActivityLogger::WARNING);
+
         return back()->with('flash_message', $key === '' ? 'Cron access key cleared (using .env value, if any).' : 'Cron access key saved. Update your URL crons with the new key.')->with('flash_type', 'success');
     }
 
-    public function destroy(string $key)
+    public function destroy(Request $request, string $key)
     {
+        $label = collect(CronJobs::customDefs())->firstWhere('key', $key)['label'] ?? $key;
+        SchemaAudit::record($request, self::CATEGORY, 'job_removed', "Cron job \"{$label}\" removed", ['job' => $key, 'label' => $label], ActivityLogger::WARNING);
         $defs = array_filter(CronJobs::customDefs(), fn ($d) => $d['key'] !== $key);
         CronJobs::saveCustomDefs($defs);
         AppSetting::setMany(["cron_{$key}_enabled" => '0']);

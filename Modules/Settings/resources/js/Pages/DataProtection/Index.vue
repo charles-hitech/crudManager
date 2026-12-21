@@ -7,7 +7,7 @@ import { api, errorText } from '../../Components/crudApi.js';
 import { toast } from '../../Components/useToast.js';
 import DsToggle from '../../Components/DsToggle.vue';
 
-// Settings > Data Protection: switch on the columns that are stored ENCRYPTED in the database. Screens, Shopify / Erply pushes
+// Settings > Data Protection: switch on the columns that are stored ENCRYPTED in the database. Screens
 // and Data Studio keep showing the real values (decrypted when read). Existing rows are converted when you save.
 const props = defineProps({ tables: Array, keySet: Boolean, maxWebRows: Number, enabled: { type: Boolean, default: true }, analysis: Object, scan: { type: Object, default: null } });
 
@@ -172,7 +172,7 @@ async function save() {
             <span class="dp-chip"><i class="bi bi-shield-lock"></i></span>
             <div>
                 <h2 class="dp-title">Data Protection</h2>
-                <p class="dp-sub">Switch on the columns that must be stored <b>encrypted</b> in the database. Screens, pushes to Shopify / Erply and Data Studio still show and send the real values.</p>
+                <p class="dp-sub">Switch on the columns that must be stored <b>encrypted</b> in the database. Screens and Data Studio still show the real values.</p>
             </div>
             <SmartLink href="/settings/data-studio" class="btn btn-sm btn-outline-secondary ms-auto dp-back"><i class="bi bi-sliders"></i> Data Studio</SmartLink>
         </header>
@@ -421,13 +421,17 @@ async function save() {
 .dp-tag { margin-left: 4px; padding: 0 7px; border-radius: 999px; background: rgba(217, 119, 6, .16); color: #b45309; font-size: .66rem; }
 .dp-reveal { height: 28px; padding: 0 12px; border: 1px solid rgba(217, 119, 6, .4); border-radius: 999px; background: rgba(217, 119, 6, .08); color: #b45309; font-size: .76rem; font-weight: 600; }
 .dp-save { position: sticky; bottom: 12px; display: flex; align-items: center; gap: 12px; padding: 12px 16px; border: 1px solid var(--card-border); border-radius: 14px; background: var(--card-bg); box-shadow: 0 8px 24px rgba(15, 23, 42, .12); }
-.dp-changes { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: .82rem; }
+.dp-changes { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: .82rem; flex: 1 1 auto; min-width: 0; }
+/* The button never squeezes into 3 lines ("Save / and / convert") when many changes are listed: fixed size, one line. */
+.dp-save > .btn { flex: 0 0 auto; margin-left: auto; white-space: nowrap; height: 40px; padding: 0 22px; display: inline-flex; align-items: center; gap: 8px; font-weight: 600; }
 .dp-chg { padding: 2px 10px; border-radius: 999px; font-size: .72rem; font-weight: 600; }
 .dp-chg.on { background: rgba(22, 163, 74, .14); color: #15803d; }
 .dp-chg.off { background: rgba(217, 119, 6, .16); color: #b45309; }
 .dp-details { margin-top: 12px; font-size: .8rem; }
 .dp-details ul { margin: 6px 0 0; color: var(--text-muted); }
 @media (max-width: 720px) {
+    .dp-save { flex-wrap: wrap; }
+    .dp-save > .btn { width: 100%; justify-content: center; }
     .dp-algo { grid-template-columns: 1fr; }
     .dp-grid { grid-template-columns: 1fr auto; }
     .dp-grid-h { display: none; }

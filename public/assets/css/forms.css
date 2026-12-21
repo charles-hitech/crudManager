@@ -270,7 +270,7 @@ textarea.form-control-sm { border-radius: var(--radius-input-sm); }
 .batch-line-sub { padding-left: 34px; background: rgba(var(--accent-rgb), .025); }
 
 
-.batch-page { max-width: 980px; }
+.batch-page { max-width: none; }
 .batch-toggle { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; border: 0; background: transparent; text-align: left; color: var(--text-main); }
 .batch-sec-title { display: inline-flex; align-items: center; gap: 6px; border: 0; background: transparent; padding: 0; margin: 0 0 6px 2px; font-size: .74rem; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: var(--text-muted); }
 .batch-controls { display: contents; }
@@ -289,6 +289,11 @@ textarea.form-control-sm { border-radius: var(--radius-input-sm); }
     .batch-line-error { grid-column: 1 / -1; }
 }
 .batch-save { position: sticky; bottom: 0; z-index: 20; margin: 0 -4px; padding: 12px 16px; background: var(--card-bg); border: 1px solid var(--card-border); border-radius: 14px; box-shadow: 0 -6px 18px rgba(15, 23, 42, .08); }
+@media (max-width: 767.98px) {
+    /* always visible while scrolling, above the fixed bottom tab bar */
+    .batch-save { position: fixed; left: 10px; right: 10px; bottom: calc(var(--bn-h, 58px) + env(safe-area-inset-bottom) + 8px); margin: 0; z-index: 1025; padding: 10px 12px; }
+    .batch-page { padding-bottom: 90px; }
+}
 .batch-toggle.is-static { cursor: default; }
 .batch-card .card-body { padding-bottom: 6px; }
 
@@ -297,7 +302,7 @@ textarea.form-control-sm { border-radius: var(--radius-input-sm); }
 .bt-card-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; padding: 14px 18px; border: 0; background: transparent; text-align: left; color: var(--text-main); }
 .bt-card-head.is-static { cursor: default; }
 /* The one default number for every push module without its own number (top of the Batch size page). */
-.bt-default { display: flex; align-items: center; gap: 16px; padding: 12px 18px; margin-bottom: 16px; background: var(--card-bg); border: 1px solid var(--card-border); border-left: 4px solid var(--bs-primary, #0d6efd); border-radius: 16px; }
+.bt-default { display: flex; align-items: center; gap: 16px; padding: 12px 18px; margin-bottom: 16px; background: var(--card-bg); border: 1px solid var(--card-border); border-radius: 16px; }
 .bt-default > div:first-child { flex: 1 1 0; min-width: 0; }
 .bt-default .bt-default-input { width: 110px; flex: none; }
 @media (max-width: 575.98px) { .bt-default { flex-wrap: wrap; } }
@@ -331,9 +336,25 @@ textarea.form-control-sm { border-radius: var(--radius-input-sm); }
 .bt-limit .batch-unit { display: none; }
 .bt-error { grid-column: 1 / -1; }
 @media (max-width: 767.98px) {
-    .bt-row { grid-template-columns: 1fr 1fr; }
+    .bt-row { grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr); }
+    .bt-row > * { min-width: 0; }
     .bt-row.bt-head { display: none; }
     .bt-name, .bt-progress { grid-column: 1 / -1; }
+    .bt-from .batch-date.form-control, .bt-limit .form-control { height: 36px; max-width: 100%; }
+    .bt-from .batch-date.form-control { font-size: .82rem; padding: 0 6px; }
+    .bt-body { padding: 4px 12px 10px; }
+    .bt-card-head { padding: 12px 14px; }
+    .bt-default { padding: 12px 14px; }
+}
+/* Narrow phones: From and Per run each take a full line, with a small caption, so nothing is cut off. */
+@media (max-width: 479.98px) {
+    .bt-row { grid-template-columns: minmax(0, 1fr); }
+    .bt-from, .bt-limit { grid-column: 1 / -1; }
+    .bt-from::before, .bt-limit::before { display: block; margin-bottom: 2px; font-size: .66rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--text-muted); }
+    .bt-from::before { content: 'From'; }
+    .bt-limit::before { content: 'Per run'; }
+    .bt-default { flex-wrap: wrap; }
+    .bt-default .bt-default-input { width: 100%; }
 }
 
 /* --- Link cards ("Batch size", "Push / Pull conditions"): text on the left, one button on the right, same row --- */
@@ -342,7 +363,12 @@ textarea.form-control-sm { border-radius: var(--radius-input-sm); }
 .link-card > div:first-child > .fw-semibold { font-size: .92rem; margin-bottom: 2px; }
 .link-card > div:first-child > .small { line-height: 1.4; }
 .link-card > .btn, .link-card > a.btn { flex: none; margin-left: auto; white-space: nowrap; }
-@media (max-width: 575.98px) { .link-card { flex-wrap: wrap; } .link-card > .btn, .link-card > a.btn { margin-left: 0; } }
+/* Phone: the text takes the full width on top, the button drops to its own line below (no squeezed text). */
+@media (max-width: 575.98px) {
+    .link-card { flex-wrap: wrap; gap: 10px; }
+    .link-card > div:first-child { flex: 1 1 100%; }
+    .link-card > .btn, .link-card > a.btn { margin-left: 0; width: 100%; justify-content: center; text-align: center; }
+}
 
 /* Hand cursor on everything that can be clicked: dropdowns and their options, buttons, checkboxes, radios, labels of them. */
 select, .form-select, select option, .dd-opt, .dd-panel li,
@@ -352,3 +378,84 @@ input[type="checkbox"], input[type="radio"], label.form-check-label, label[for] 
 ::picker(select) option { cursor: pointer; }
 select:disabled, .form-select:disabled, button:disabled, .btn:disabled, input:disabled { cursor: not-allowed; }
 .dd-empty { cursor: default; }
+
+/* Compact Pull / Reload action buttons (all pull pages). Desktop: slim 28px; phones: side by side, equal width, status text on its own row. */
+@media (min-width: 768px) {
+    .btn.act-btn { height: 28px; min-height: 28px; padding: 0 12px; font-size: .8rem; gap: 5px; }
+    .btn.act-btn i { font-size: .9em; }
+}
+@media (max-width: 767.98px) {
+    .btn.act-btn { height: 30px !important; min-height: 30px !important; padding: 0 10px !important; font-size: .78rem !important; gap: 5px !important; flex: 1 1 0; justify-content: center; white-space: nowrap; }
+    .btn.act-btn i { font-size: .9em; }
+    .pull-status { flex: 1 1 100%; font-size: .8rem; }
+}
+
+/* Compact count blocks (Total / Synced / Pending / Failed ...) on every list page, closer to the dashboard tiles. Desktop only; phones keep their own compact rules. */
+@media (min-width: 768px) {
+    .stat-filter-card .card-body { grid-template-columns: 32px minmax(0, 1fr); column-gap: 10px; min-height: 46px; padding: 6px 14px 6px 10px !important; }
+    .stat-filter-card .card-body::before { width: 32px; height: 32px; border-radius: 9px; }
+    .stat-filter-card .card-body::after { width: 17px; height: 17px; }
+    .stat-filter-card .card-title, .stat-filter-card h5, .stat-filter-card h4, .stat-filter-card h3 { font-size: 1.2rem; line-height: 1.1; }
+    .stat-filter-card .text-muted, .stat-filter-card small { font-size: .64rem !important; }
+    .stat-filter-card.card.stat-filter-active::after, .stat-filter-card.card[class*="stat-filter-s"]::after, .stat-filter-card.card.stat-filter-danger::after, .stat-filter-card.card.stat-filter-warning::after, .stat-filter-card.card.stat-filter-info::after { top: 4px; right: 10px; }
+    .page-content > .row:has(> .col > .stat-filter-card) { margin-bottom: 10px !important; }
+}
+
+/* Disabled Push button: keep the hover tooltip working (browsers drop it on a disabled button otherwise). */
+.ps-act .btn:disabled { pointer-events: auto; cursor: not-allowed; }
+
+/* Batch size page: one card per system (ERPLY / Shopify), pull and push stacked inside it */
+.bt-plat-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 18px; background: rgba(var(--accent-rgb, 5, 150, 105), .07); }
+.bt-plat-name { display: inline-flex; align-items: center; gap: 8px; font-weight: 700; font-size: 1.05rem; }
+.bt-plat-name i { color: rgb(var(--accent-rgb, 5, 150, 105)); }
+.bt-dir-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 10px; padding: 12px 0 4px; }
+.bt-dir-title { font-weight: 700; font-size: .95rem; }
+.bt-dir-scope { font-weight: 500; font-size: .82rem; color: var(--text-muted); }
+.bt-dir-hint { font-size: .75rem; color: var(--text-muted); }
+.bt-dir + .bt-dir { padding-top: 0; }
+.bt-grid { display: grid; grid-template-columns: 1fr; gap: 16px; align-items: start; margin-bottom: 16px; }
+.bt-grid .bt-card { margin-bottom: 0; }
+.bt-dir-head { width: 100%; border: 0; background: transparent; text-align: left; color: var(--text-main); align-items: center; cursor: pointer; padding: 12px 0; }
+.bt-dir + .bt-dir { border-top: 1px solid var(--card-border); }
+/* Full width, like the Conditions page: ERPLY and Shopify cards stacked, every sync a tile in a 4-up grid */
+@media (min-width: 768px) {
+    .bt-grid .bt-table { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; padding: 4px 0 12px; }
+    .bt-grid .bt-row.bt-head { display: none; }
+    .bt-grid .bt-row { grid-template-columns: 1.5fr 1fr; align-content: start; gap: 6px 10px; padding: 12px 14px; border: 1px solid var(--card-border); border-radius: 12px; background: var(--card-bg); }
+    .bt-grid .bt-row.is-set { border-color: rgba(var(--accent-rgb, 5, 150, 105), .55); background: linear-gradient(180deg, rgba(var(--accent-rgb, 5, 150, 105), .07), transparent 80%); }
+    .bt-grid .bt-row > .bt-name { grid-column: 1 / -1; }
+    .bt-grid .bt-row > .bt-progress { grid-column: 1 / -1; font-size: .76rem; min-height: 1.1em; }
+    .bt-grid .bt-child .bt-name { padding-left: 0; }
+    .bt-grid .bt-from, .bt-grid .bt-limit { min-width: 0; }
+    .bt-grid .bt-from::before, .bt-grid .bt-limit::before { display: block; font-size: .66rem; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: var(--text-muted); margin-bottom: 2px; }
+    .bt-grid .bt-from::before { content: 'From'; }
+    .bt-grid .bt-limit::before { content: 'Per run'; }
+    .bt-grid .bt-from .batch-date.form-control { width: 100%; font-size: .8rem; padding: 0 6px; }
+    .bt-grid .bt-error { grid-column: 1 / -1; }
+}
+/* ERPLY left, Shopify right: 50% each, using the full page width; tiles wrap inside each half */
+@media (min-width: 1100px) {
+    .bt-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .bt-grid .bt-table { grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); }
+}
+
+/* Stat cards with a "Shopify" caption (.stat-sub): the caption gets its own row under the number.
+   Without this both small texts share the "label" grid cell and print on top of each other. */
+.stat-filter-card .card-body:has(> .stat-sub) { grid-template-areas: "icon label" "icon num" "icon sub" !important; }
+.stat-filter-card .stat-sub { grid-area: sub !important; align-self: start; margin: 0; line-height: 1.1; white-space: nowrap; }
+
+/* Stat cards of one row all have the same height: the "Total" card (no "Shopify" caption) is as tall as the others. */
+.stat-filter-card.card { height: 100%; }
+.stat-filter-card.card > .card-body { height: 100%; align-content: center; }
+.stat-filter-card .card-body:not(:has(> .stat-sub)) { min-height: 64px; }
+@media (max-width: 767.98px) { .stat-filter-card .card-body:not(:has(> .stat-sub)) { min-height: 56px; } }
+
+/* Phone: count blocks in a tidy 2-column grid (Total on its own full-width line), every block the same height,
+   label / number / caption in the same place in each one. */
+@media (max-width: 767.98px) {
+    .row:has(> .col > .stat-filter-card) { display: grid !important; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 0 0 12px !important; --bs-gutter-x: 0; }
+    .row:has(> .col > .stat-filter-card) > .col { width: auto; max-width: none; flex: none; padding: 0; margin: 0; min-width: 0; }
+    .row:has(> .col > .stat-filter-card) > .col:first-child { grid-column: 1 / -1; }
+    .stat-filter-card .card-body, .stat-filter-card .card-body:not(:has(> .stat-sub)) { min-height: 62px; align-content: center; text-align: left; }
+    .stat-filter-card .card-body > .card-title, .stat-filter-card .card-body > h5 { margin: 0 !important; }
+}

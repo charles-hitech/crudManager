@@ -9,7 +9,7 @@ class ProcessKillerTest extends TestCase
 {
     private function row(array $over = []): array
     {
-        return $over + ['id' => 500, 'user' => 'app_user', 'host' => '10.0.0.1', 'db' => 'erply', 'command' => 'Sleep', 'time' => 3, 'state' => null, 'query' => null, 'active' => false];
+        return $over + ['id' => 500, 'user' => 'app_user', 'host' => '10.0.0.1', 'db' => 'crud_manager', 'command' => 'Sleep', 'time' => 3, 'state' => null, 'query' => null, 'active' => false];
     }
 
     public function test_only_the_app_users_threads_may_be_killed(): void

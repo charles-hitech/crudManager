@@ -23,6 +23,9 @@ class DashboardWidgetsController extends Controller
             'groups' => DashboardWidgets::GROUPS,
             'sources' => WidgetSources::meta($modeManager->getActiveMode()),
             'icons' => WidgetSources::ICONS,
+            'blocks' => DashboardWidgets::blockTitles(),
+            'blockDefaults' => DashboardWidgets::BLOCKS,
+            'blockOrder' => DashboardWidgets::blockOrder(),
             'tones' => WidgetSources::TONES,
             'canWrite' => Gate::allows('menu-write', 'settings-dashboard'),
         ]);
@@ -69,6 +72,30 @@ class DashboardWidgetsController extends Controller
         DashboardWidgets::saveCustomDefs($defs);
 
         return back()->with('flash_message', 'Widget deleted.')->with('flash_type', 'success');
+    }
+
+    /** Rename the cards / block headings and pick their icon and colour (built-in cards only). */
+    public function saveStyle(Request $request)
+    {
+        $data = $request->validate([
+            'cards' => ['present', 'array'],
+            'cards.*' => ['array'],
+            'cards.*.title' => ['nullable', 'string', 'max:40'],
+            'cards.*.sub' => ['nullable', 'string', 'max:40'],
+            'cards.*.colors' => ['nullable', 'array'],
+            'cards.*.colors.*' => ['nullable', 'string', 'regex:/^#[0-9a-fA-F]{6}$/'],
+            'cards.*.icon' => ['nullable', Rule::in(WidgetSources::ICONS)],
+            'cards.*.tone' => ['nullable', Rule::in(WidgetSources::TONES)],
+            'blocks' => ['present', 'array'],
+            'blocks.*' => ['nullable', 'string', 'max:40'],
+            'order' => ['nullable', 'array'],
+            'order.*' => ['string', Rule::in(array_keys(DashboardWidgets::BLOCKS))],
+        ]);
+        $ids = DashboardWidgets::styleable();
+        $cards = array_intersect_key($data['cards'], array_flip($ids));
+        DashboardWidgets::saveStyle($cards, $data['blocks'], $data['order'] ?? null);
+
+        return back()->with('flash_message', 'Dashboard names and styles saved.')->with('flash_type', 'success');
     }
 
     public function reset()

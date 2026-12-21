@@ -8,7 +8,6 @@ use App\Support\PushSettings;
 use App\Support\SecretCrypt;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Queue;
-use Minishlink\WebPush\VAPID;
 use Modules\Settings\Models\PushDevice;
 use Tests\TestCase;
 
@@ -53,13 +52,24 @@ class PushSettingsTest extends TestCase
         $this->assertSame('none', PushSettings::sounds()['levels']['normal']);
     }
 
+    public function test_uploaded_sounds_have_a_url_and_built_in_tones_do_not(): void
+    {
+        $this->store(['push_sound_library' => json_encode([
+            ['id' => 'chime', 'name' => 'Chime', 'path' => null],
+            ['id' => 'f_1234abcd', 'name' => 'Mine', 'path' => 'sounds/mine.mp3'],
+        ])]);
+        $urls = PushSettings::soundUrls();
+        $this->assertArrayNotHasKey('chime', $urls, 'built-in tones are generated in the browser');
+        $this->assertStringEndsWith('storage/sounds/mine.mp3', $urls['f_1234abcd']);
+    }
+
     public function test_events_follow_the_saved_switches(): void
     {
         $this->store(['push_events' => json_encode(['cron_failed' => true, 'sync_result' => false])]);
 
         $this->assertTrue(PushSettings::eventOn('cron_failed'));
         $this->assertFalse(PushSettings::eventOn('sync_result'));
-        $this->assertFalse(PushSettings::eventOn('shopify_version'), 'a missing key counts as off once the admin saved');
+        $this->assertFalse(PushSettings::eventOn('some_event'), 'a missing key counts as off once the admin saved');
     }
 
     public function test_the_private_key_is_decrypted_and_never_in_the_form(): void
@@ -124,10 +134,13 @@ class PushSettingsTest extends TestCase
         $key = 'push.loginfail.' . sha1($ip);
         Cache::forget($key);
 
+        // A single wrong attempt sends no push any more (the critical alert comes from locked() / the permanent block).
         \App\Support\LoginAlerts::failed($ip, null, 'password');
-        $this->assertTrue(Cache::has($key), 'first failure marks the IP');
-        \App\Support\LoginAlerts::failed($ip, null, 'password'); // second one is swallowed, must not throw
-        Cache::forget($key);
+        $this->assertFalse(Cache::has($key), 'a single failure does not alert');
+        \App\Support\LoginAlerts::locked($ip, 60);
+        $this->assertTrue(Cache::has('push.loginlock.'.sha1($ip)), 'the lock alert marks the IP');
+        \App\Support\LoginAlerts::locked($ip, 60); // second one is swallowed, must not throw
+        Cache::forget('push.loginlock.'.sha1($ip));
     }
 
     public function test_database_alerts_ignore_unrelated_query_errors(): void

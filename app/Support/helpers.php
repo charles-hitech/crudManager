@@ -7,3 +7,11 @@ if (! function_exists('module_path')) {
         return base_path('Modules/'.$name.($path !== '' ? '/'.ltrim($path, '/') : ''));
     }
 }
+
+if (! function_exists('module_enabled')) {
+    /** True when Modules/<Name> exists and is enabled in modules_statuses.json. */
+    function module_enabled(string $name): bool
+    {
+        return app(\App\Support\Modules\ModuleRegistry::class)->isEnabled($name);
+    }
+}

@@ -64,7 +64,7 @@ class ProfileController extends Controller
         $me = Auth::user();
         $data = $request->validate([
             'name' => ['required', 'string', 'max:150'],
-            'email' => ['required', 'email', 'max:255', Rule::unique('users', 'email')->ignore($me->id)],
+            'email' => ['nullable', 'email', 'max:255', Rule::unique('users', 'email')->ignore($me->id)],
         ], ['email.unique' => 'This email is already in use.']);
 
         $me->fill($data)->save();

@@ -23,4 +23,6 @@ yarn-error.log
 /.vscode
 /.zed
 .claude
-!.env.docker.example
+
+# Local-only workflow decks (never push)
+/docs-local/

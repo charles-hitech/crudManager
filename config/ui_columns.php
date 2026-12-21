@@ -26,7 +26,7 @@ return [
 
     /** "Open in GitHub": repository (owner/name) and the branches a file may be committed to. */
     'github' => [
-        'repo' => env('SCHEMA_GITHUB_REPO', 'HiTechValley/erplyToShopifyIntegration'),
+        'repo' => env('SCHEMA_GITHUB_REPO', 'charles-hitech/crudManager'),
         'branches' => ['staging', 'live'],
     ],
 ];

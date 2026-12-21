@@ -77,9 +77,15 @@ const toggleGroup = (g) => (collapsed[g] = isOpen(g) && !search.value.trim());
 const setAll = (open) => props.cron.jobs.forEach((j) => (collapsed[j.group] = !open));
 const allOpen = computed(() => props.cron.jobs.every((j) => !collapsed[j.group]));
 const toggleAll = () => setAll(!allOpen.value);
-// Server setup (crontab line + access key) stays collapsed once a key exists; open when it is missing.
-const serverOpen = ref(!props.cron.hasKey);
+setAll(false); // every group starts collapsed (desktop and phone); a search or "Expand all" opens them
+// Server setup (crontab line + access key) starts collapsed; the "Access key not set" pill opens it.
+const serverOpen = ref(false);
 const onCount = (list) => list.filter((j) => rows[j.key]?.enabled).length;
+// Icon of a group bar, picked from its name (pull / push / maintenance / other).
+const groupIcon = (g) => { const n = String(g).toLowerCase(); return n.includes("pull") ? "bi-cloud-download" : n.includes("push") ? "bi-cloud-upload" : n.includes("maint") ? "bi-tools" : "bi-list-task"; };
+// Each group has its own colour (platform + direction) so the bars are easy to tell apart.
+const groupColor = (g, list = []) => { if (!list.some((j) => rows[j.key]?.enabled)) return "#64748b"; /* nothing running: neutral grey, colour only while a job is on */ const n = String(g).toLowerCase(); if (n.includes("maint")) return "#d97706"; return list.some((j) => j.custom) ? "#db2777" : "#475569"; };
+const customCount = (list) => list.filter((j) => j.custom).length;
 const filtered = computed(() => {
     const q = search.value.trim().toLowerCase();
     if (!q) return props.cron.jobs;
@@ -107,7 +113,6 @@ function generateKey() {
     reveal.value = true;
 }
 
-const keyConfirm = ref(false);
 const keySaving = ref(false);
 const keyError = computed(() => page.props.errors?.access_key || '');
 const keyBadge = computed(() => ({
@@ -115,15 +120,32 @@ const keyBadge = computed(() => ({
     env: { cls: 'env', icon: 'bi-file-earmark-code', text: 'From .env' },
     unreadable: { cls: 'bad', icon: 'bi-x-octagon-fill', text: "Saved key can't be read (APP_KEY changed) — enter a new key and save" },
 }[props.cron.keySource] ?? { cls: 'none', icon: 'bi-dash-circle', text: 'Not set' }));
-function confirmSaveKey() {
-    keyConfirm.value = false;
-    keySaving.value = true;
-    router.post('/settings/cron/key', { access_key: keyInput.value.trim() }, { preserveScroll: true, onFinish: () => (keySaving.value = false) });
+// Saving / clearing the access key needs the master password (wrong one asks again inside the same dialog).
+async function confirmSaveKey() {
+    const clearing = !keyInput.value.trim();
+    await withMasterPin({
+        title: clearing ? 'Clear the access key?' : 'Save this access key?',
+        message: clearing ? 'The key saved here is removed; the .env key (if any) is used again.' : 'URL-based crons (curl) must use the new key, the old one stops working.',
+        confirmText: clearing ? 'Clear key' : 'Save key',
+        tone: clearing ? 'danger' : 'primary',
+        icon: 'bi-key',
+    }, (pin) => new Promise((resolve) => {
+        keySaving.value = true;
+        router.post('/settings/cron/key', { access_key: keyInput.value.trim() }, {
+            headers: pinHeaders(pin),
+            preserveScroll: true,
+            onSuccess: () => resolve(null),
+            onError: (e) => resolve(e.master_password ?? null),
+            onCancel: () => resolve(null),
+            onFinish: () => (keySaving.value = false),
+        });
+    }));
 }
 
 const schedulerLine = computed(() => `* * * * * cd ${props.cron.basePath} && php artisan schedule:run >> /dev/null 2>&1`);
 const cpanelCmd = computed(() => `cd ${props.cron.basePath} && /usr/local/bin/php artisan schedule:run >> /dev/null 2>&1`);
 const vpsLine = computed(() => `* * * * * cd ${props.cron.basePath} && /usr/bin/php artisan schedule:run >> /dev/null 2>&1`);
+const localCmd = computed(() => `cd ${props.cron.basePath} && php artisan schedule:work`);
 const debugCmd = computed(() => `cd ${props.cron.basePath} && php artisan schedule:list && php artisan schedule:run`);
 const curlLine = (j) => {
     const url = j.type === 'url' ? j.url : `${props.cron.baseUrl}${j.url}`;
@@ -400,10 +422,10 @@ async function confirmDelete(job) {
             <div v-show="serverOpen" class="cron-section-body cron-setup">
                 <div class="cron-field">
                     <div class="cron-cap"><i class="bi bi-terminal"></i><b>Server crontab line</b><span>Add this once on the server</span></div>
-                    <div class="input-group input-group-sm">
+                    <div class="input-group input-group-sm cron-ig">
                         <input class="form-control font-monospace" :value="schedulerLine" readonly />
                         <button class="btn btn-outline-secondary" type="button" title="Copy" @click="copy(schedulerLine, 'sched')">
-                            <i :class="['bi', copied === 'sched' ? 'bi-check2' : 'bi-clipboard']"></i>
+                            <i :class="['bi', copied === 'sched' ? 'bi-check2' : 'bi-clipboard']"></i><span class="cron-copy-txt">Copy line</span>
                         </button>
                     </div>
                 </div>
@@ -414,7 +436,7 @@ async function confirmDelete(job) {
                         <span :class="['cron-keybadge', keyBadge.cls]"><i :class="['bi', keyBadge.icon]"></i> {{ keyBadge.text }}</span>
                     </div>
                     <template v-if="cron.accessKey !== null">
-                        <div class="input-group input-group-sm">
+                        <div class="input-group input-group-sm cron-ig cron-ig-key">
                             <input :class="['form-control font-monospace', { 'is-invalid': keyError }]" :type="reveal ? 'text' : 'password'" v-model="keyInput"
                                    placeholder="Type a key (16+ characters) or press Generate" :disabled="!canWrite" autocomplete="off" />
                             <button class="btn btn-outline-secondary" type="button" @click="reveal = !reveal" :title="reveal ? 'Hide' : 'Show'">
@@ -425,7 +447,7 @@ async function confirmDelete(job) {
                             </button>
                             <template v-if="canWrite">
                                 <button class="btn btn-outline-secondary" type="button" @click="generateKey"><i class="bi bi-magic me-1"></i>Generate</button>
-                                <button class="btn btn-primary" type="button" :disabled="!keyChanged || keySaving" @click="keyConfirm = true">
+                                <button class="btn btn-primary" type="button" :disabled="!keyChanged || keySaving" @click="confirmSaveKey">
                                     <span v-if="keySaving" class="spinner-border spinner-border-sm me-1"></span>Save key
                                 </button>
                             </template>
@@ -456,27 +478,32 @@ async function confirmDelete(job) {
             </div>
             <div class="cron-section-body pt-2">
             <div v-if="!shownCount" class="text-muted small py-3">No cron jobs match "{{ search }}".</div>
-            <div v-for="(list, group) in groups" :key="group" class="mb-3">
-                <button type="button" class="cron-group-head" :aria-expanded="isOpen(group)" @click="toggleGroup(group)">
-                    <i :class="['bi', isOpen(group) ? 'bi-chevron-down' : 'bi-chevron-right', 'me-2']"></i>
-                    <span class="text-uppercase fw-bold small">{{ group }}</span>
-                    <span class="badge text-bg-light border ms-2">{{ list.length }}</span>
-                    <span v-if="onCount(list)" class="badge text-bg-success ms-1">{{ onCount(list) }} on</span>
+            <div v-for="(list, group) in groups" :key="group" class="mb-2">
+                <button type="button" class="cron-group-head" :style="{ '--gc': groupColor(group, list) }" :aria-expanded="isOpen(group)" @click="toggleGroup(group)">
+                    <span class="cron-group-ico"><i :class="['bi', groupIcon(group)]"></i></span>
+                    <span class="cron-group-name">{{ group }}</span>
+                    <span class="cron-group-chips">
+                        <span class="cron-gchip">{{ list.length }} jobs</span>
+                        <span v-if="customCount(list)" class="cron-gchip cus">{{ customCount(list) }} custom</span>
+                        <span v-if="onCount(list)" class="cron-gchip on">{{ onCount(list) }} on</span>
+                        <span v-if="list.length - onCount(list)" class="cron-gchip off">{{ list.length - onCount(list) }} off</span>
+                    </span>
+                    <i :class="['bi cron-group-chev', isOpen(group) ? 'bi-chevron-up' : 'bi-chevron-down']"></i>
                 </button>
                 <div v-show="isOpen(group)" class="table-responsive">
                     <table class="table table-sm align-middle mb-0 cron-table">
                         <thead>
-                            <tr><th v-if="canWrite" style="width:36px"><input class="form-check-input" type="checkbox" title="Select all in this group" :checked="groupAll(list)" :indeterminate="groupSome(list)" @change="toggleGroupSel(list)" /></th><th style="width:64px">On</th><th>Job</th><th style="width:300px">Schedule</th><th style="width:200px">Last run</th><th style="width:80px" class="text-end">Actions</th></tr>
+                            <tr><th v-if="canWrite" style="width:36px"><input class="form-check-input" type="checkbox" title="Select all in this group" :checked="groupAll(list)" :indeterminate="groupSome(list)" @change="toggleGroupSel(list)" /></th><th style="width:64px">On</th><th>Job</th><th style="width:400px">Schedule</th><th style="width:260px">Last run</th><th style="width:80px" class="text-end">Actions</th></tr>
                         </thead>
                         <tbody>
                             <tr v-for="j in list" :key="j.key" :class="['cron-row', { 'cron-off': !rows[j.key]?.enabled, 'cron-sel': isSel(j.key) }]" title="Click for details" @click="onRow($event, j)">
-                                <td v-if="canWrite"><input class="form-check-input" type="checkbox" :checked="isSel(j.key)" @change="toggleSel(j.key)" /></td>
-                                <td>
+                                <td v-if="canWrite" class="cj-sel"><input class="form-check-input" type="checkbox" :checked="isSel(j.key)" @change="toggleSel(j.key)" /></td>
+                                <td class="cj-on">
                                     <div class="form-check form-switch mb-0">
                                         <input class="form-check-input" type="checkbox" :checked="rows[j.key].enabled" :disabled="!canWrite || togglingKey === j.key" @click.prevent="askToggle(j)" />
                                     </div>
                                 </td>
-                                <td>
+                                <td class="cj-job">
                                                     <template v-if="j.custom">
                                         <input class="form-control form-control-sm mb-1" v-model="rows[j.key].label" :disabled="!canWrite" maxlength="80" placeholder="Job name (unique)" />
                                         <div class="input-group input-group-sm mb-1">
@@ -494,7 +521,7 @@ async function confirmDelete(job) {
                                     </template>
                                     <div v-else class="text-muted small font-monospace">{{ j.command }}</div>
                                 </td>
-                                <td>
+                                <td class="cj-sched">
                                     <div class="d-flex gap-2 flex-wrap">
                                         <select class="form-select form-select-sm" style="width:150px" v-model="rows[j.key].mode" :disabled="!canWrite">
                                             <option v-for="s in cron.secondsOptions" :key="'s' + s" :value="'s' + s">Every {{ s }} sec</option>
@@ -513,14 +540,15 @@ async function confirmDelete(job) {
                                                placeholder="*/20 8-18 * * 1-5" v-model="rows[j.key].expr" :disabled="!canWrite" />
                                     </div>
                                 </td>
-                                <td class="small">
+                                <td class="small cj-last">
                                     <span v-if="j.last" :class="['cron-chip', j.last.skipped ? 'skip' : j.last.ok ? 'ok' : 'fail']" :title="`${j.last.skipped ? 'Skipped, nothing was pulled' : j.last.ok ? 'Succeeded' : 'Failed (see laravel.log)'} · ${j.last.at} · ${j.last.seconds}s · ${j.last.via === 'url' ? 'URL cron' : 'scheduler'}`">
                                         <span class="cron-dot"></span>{{ j.last.skipped ? "Skipped" : j.last.ago }}
                                     </span>
                                     <div v-if="j.last?.note" :class="['cron-note', { skip: j.last.skipped }]" :title="j.last.note">{{ j.last.skipped ? j.last.ago + " · " : "" }}{{ j.last.note }}</div>
                                     <span v-else-if="!j.last" class="text-muted">Never run</span>
+                                    <div v-if="j.last?.data_note && j.last.data_note !== j.last.note" class="cron-note" :title="'Last run that pulled or changed records: ' + j.last.data_ago">Last with data: {{ j.last.data_note }} · {{ j.last.data_at }}</div>
                                 </td>
-                                <td class="text-nowrap text-end">
+                                <td class="text-nowrap text-end cj-act">
                                     <button v-if="j.url" class="btn btn-outline-secondary btn-sm" type="button" :title="'Copy curl: ' + curlLine(j)" @click="copy(curlLine(j), j.key)">
                                         <i :class="['bi', copied === j.key ? 'bi-check2' : 'bi-link-45deg']"></i>
                                     </button>
@@ -624,27 +652,6 @@ async function confirmDelete(job) {
         </div>
     </div>
 
-    <!-- Save / clear access key confirmation -->
-    <div v-if="keyConfirm" class="cron-modal-backdrop" @click.self="keyConfirm = false">
-        <div class="card cron-modal cron-confirm" role="alertdialog" aria-modal="true">
-            <div class="card-body">
-                <div class="d-flex align-items-start gap-3 mb-3">
-                    <div class="cron-confirm-icon"><i class="bi bi-key"></i></div>
-                    <div>
-                        <h5 class="mb-1">{{ keyInput.trim() ? 'Save this access key?' : 'Clear the access key?' }}</h5>
-                        <p class="small text-muted mb-0">
-                            {{ keyInput.trim() ? 'URL-based crons (curl) must use the new key, the old one stops working.' : 'The key saved here is removed; the .env key (if any) is used again.' }}
-                        </p>
-                    </div>
-                </div>
-                <div class="d-flex justify-content-end gap-2">
-                    <button type="button" class="btn btn-outline-secondary btn-sm" @click="keyConfirm = false">No</button>
-                    <button type="button" class="btn btn-primary btn-sm" @click="confirmSaveKey">Yes, {{ keyInput.trim() ? 'save key' : 'clear key' }}</button>
-                </div>
-            </div>
-        </div>
-    </div>
-
     <!-- Bulk set schedule -->
     <div v-if="sched.show" class="cron-modal-backdrop" @click.self="sched.show = false">
         <div class="card cron-modal" role="dialog" aria-modal="true">
@@ -735,7 +742,17 @@ async function confirmDelete(job) {
                     Running it as <code>www-data</code> keeps file permissions in <code>storage/</code> correct.
                 </p>
 
-                <div class="small fw-semibold mb-1">Example C: test it by hand, and log the output while debugging</div>
+                <div class="small fw-semibold mb-1">Example C: on your own computer (Windows / Laragon)</div>
+                <div class="input-group input-group-sm mb-1">
+                    <input class="form-control font-monospace" :value="localCmd" readonly />
+                    <button class="btn btn-outline-secondary" type="button" @click="copy(localCmd, 'guide-local')"><i :class="['bi', copied === 'guide-local' ? 'bi-check2' : 'bi-clipboard']"></i></button>
+                </div>
+                <p class="small text-muted mb-3">
+                    No crontab needed. The easiest way is one command: <code>composer local</code> starts the scheduler, queue, Reverb and Vite together
+                    (Laragon already serves the site). Run just the command above if you only want the cron. Keep the terminal open.
+                </p>
+
+                <div class="small fw-semibold mb-1">Example D: test it by hand, and log the output while debugging</div>
                 <div class="input-group input-group-sm mb-1">
                     <input class="form-control font-monospace" :value="debugCmd" readonly />
                     <button class="btn btn-outline-secondary" type="button" @click="copy(debugCmd, 'guide-debug')"><i :class="['bi', copied === 'guide-debug' ? 'bi-check2' : 'bi-clipboard']"></i></button>
@@ -825,7 +842,7 @@ async function confirmDelete(job) {
                 </template>
                 <template v-else>
                     <label class="form-label small fw-semibold mb-1">URL</label>
-                    <input class="form-control form-control-sm font-monospace mb-2" v-model="add.url" placeholder="https://your-domain.com/your/cron/url" @keydown.enter="addJob" />
+                    <input class="form-control form-control-sm font-monospace mb-2" v-model="add.url" placeholder="https://your-domain.com/path/to/job" @keydown.enter="addJob" />
                     <div class="form-check small mb-3">
                         <input id="add-sk" class="form-check-input" type="checkbox" v-model="add.send_key" />
                         <label class="form-check-label" for="add-sk">Send the cron access key (<code>X-ACCESS-Key</code> header)</label>
@@ -930,15 +947,74 @@ async function confirmDelete(job) {
 .cron-guide .card-body { max-height: 80vh; overflow-y: auto; }
 .cron-table { --bs-table-bg: transparent; --bs-table-hover-bg: transparent; border-collapse: separate; border-spacing: 0; }
 .cron-table thead th { padding: 8px 12px; font-size: .68rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--bs-secondary-color, #64748b); background: transparent; border-bottom: 1px solid rgba(128, 128, 128, .2); }
-.cron-table tbody td { padding: 12px; border-bottom: 1px solid rgba(128, 128, 128, .12); background: transparent; vertical-align: middle; }
+.cron-table tbody td { padding: 7px 12px; border-bottom: 1px solid rgba(128, 128, 128, .12); background: transparent; vertical-align: middle; }
 .cron-table tbody tr:last-child td { border-bottom: 0; }
 .cron-table .cron-job-name { display: block; font-size: .93rem; line-height: 1.25; }
 .cron-table .font-monospace.small { font-size: .74rem; opacity: .75; margin-top: 2px; }
 .cron-table .form-select-sm { border-radius: 8px; }
 .cron-table .form-switch .form-check-input { width: 2.2em; height: 1.2em; cursor: pointer; }
 .cron-off .cron-job-name, .cron-off td:nth-child(3) { opacity: .55; }
-.cron-group-head { display: flex; align-items: center; width: 100%; padding: 6px 4px; margin-bottom: 2px; background: transparent; border: 0; border-bottom: 2px solid rgba(128, 128, 128, .15); border-radius: 0; color: inherit; text-align: left; }
-.cron-group-head:hover { background: rgba(128, 128, 128, .06); }
+.cron-group-head { display: flex; align-items: center; gap: 10px; width: 100%; padding: 5px 12px; margin-bottom: 4px; background: color-mix(in srgb, var(--gc, #64748b) 9%, transparent); border: 0; border-radius: 10px; color: inherit; text-align: left; transition: background .15s, border-color .15s; }
+.cron-group-head:hover { background: color-mix(in srgb, var(--gc, #64748b) 16%, transparent); }
+.cron-group-ico { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 7px; background: var(--gc, #64748b); color: #fff; font-size: .8rem; flex: 0 0 auto; }
+.cron-group-name { font-weight: 800; font-size: .84rem; letter-spacing: .02em; text-transform: uppercase; }
+.cron-group-chips { display: inline-flex; flex-wrap: wrap; gap: 6px; margin-left: auto; }
+.cron-gchip { padding: 1px 9px; border-radius: 999px; font-size: .7rem; font-weight: 700; background: color-mix(in srgb, var(--gc, #64748b) 16%, transparent); color: var(--text-main, inherit); }
+.cron-gchip.on { background: var(--gc, #16a34a); color: #fff; }
+.cron-gchip.cus { background: rgba(219, 39, 119, .14); color: #be185d; }
+.cron-gchip.off { background: rgba(100, 116, 139, .14); color: var(--bs-secondary-color, #64748b); }
+.cron-group-chev { font-size: .9rem; opacity: .6; flex: 0 0 auto; }
+.cron-table tbody td { padding-top: 6px; padding-bottom: 6px; }
+.cron-off .cron-job-name, .cron-off td:nth-child(3) { opacity: .75; }
+@media (max-width: 767.98px) {
+    /* phones: group bar = icon + name on the left, one short count chip + chevron on the right */
+    .cron-group-head { padding: 8px 10px; gap: 8px; margin-bottom: 6px; }
+    .cron-group-ico { width: 28px; height: 28px; font-size: .9rem; }
+    .cron-group-name { font-size: .82rem; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .cron-group-chips { flex-wrap: nowrap; flex: 0 0 auto; gap: 4px; }
+    .cron-gchip.off, .cron-gchip.cus { display: none; }
+    .cron-gchip { font-size: .68rem; padding: 1px 8px; white-space: nowrap; }
+}
+.cron-copy-txt { display: none; }
+@media (max-width: 767.98px) {
+    /* phones: the crontab line and the access key get a full-width field, buttons sit in their own row */
+    .cron-setup { padding: 10px 12px 14px; gap: 10px; }
+    .cron-field { padding: 10px 12px; }
+    .cron-cap { gap: 4px 8px; }
+    .cron-cap > span:not(.cron-keybadge) { flex-basis: 100%; }
+    .cron-keybadge { margin-left: 0; }
+    .cron-ig { flex-wrap: wrap; gap: 6px; }
+    .cron-ig > .form-control { flex: 1 1 100%; width: 100%; border-radius: 8px !important; font-size: .78rem; }
+    .cron-ig > .btn { flex: 1 1 auto; border-radius: 8px !important; height: 36px; margin-left: 0 !important; }
+    .cron-ig-key > .btn:not(.btn-primary):not(:has(.bi-magic)) { flex: 0 0 48px; }
+    .cron-ig:not(.cron-ig-key) > .btn { flex: 1 1 100%; width: 100%; white-space: nowrap; display: inline-flex; align-items: center; justify-content: center; background: rgba(var(--accent-rgb, 5, 150, 105), .1); border-color: rgba(var(--accent-rgb, 5, 150, 105), .45); color: rgb(var(--accent-rgb, 5, 150, 105)); font-weight: 700; }
+    .cron-ig .cron-copy-txt { display: inline; margin-left: 6px; }
+    .cron-ig-key > .btn-primary { flex: 1 1 40%; }
+    .cron-ig-key > .btn:has(.bi-magic) { flex: 1 1 40%; }
+}
 .cron-search { border-radius: 999px; padding-left: 32px; padding-right: 32px; }
 .cron-search-clear { position: absolute; right: 10px; top: 50%; transform: translateY(-50%); font-size: .6rem; }
+
+/* ---- Phones: each job = slim 3-line card (name + switch / schedule / last run + actions), no cell labels ---- */
+@media (max-width: 767.98px) {
+    .page-content table.cron-table:has(> thead):not(.table-keep):not(.modal *) > tbody > tr.cron-row { display: grid !important; grid-template-columns: auto 1fr auto; align-items: center; gap: 8px 10px; padding: 10px 12px !important; margin: 0 0 10px !important; border: 1px solid var(--card-border, rgba(128,128,128,.25)) !important; border-radius: 12px !important; box-shadow: 0 1px 2px rgba(15, 23, 42, .05) !important; background: var(--card-bg, #fff); }
+    .page-content table.cron-table:has(> thead):not(.table-keep):not(.modal *) > tbody > tr.cron-row > td { display: block !important; padding: 0 !important; border: 0 !important; text-align: left !important; min-width: 0 !important; background: transparent !important; }
+    .page-content table.cron-table:has(> thead):not(.table-keep):not(.modal *) > tbody > tr.cron-row > td::before { display: none !important; }
+    .page-content table.cron-table:has(> thead):not(.table-keep):not(.modal *) > tbody > tr.cron-row > td.cj-sel { grid-area: 1 / 1; }
+    .page-content table.cron-table:has(> thead):not(.table-keep):not(.modal *) > tbody > tr.cron-row > td.cj-job { grid-area: 1 / 2; overflow-wrap: anywhere; }
+    .page-content table.cron-table:has(> thead):not(.table-keep):not(.modal *) > tbody > tr.cron-row > td.cj-on { grid-area: 1 / 3; }
+    .page-content table.cron-table:has(> thead):not(.table-keep):not(.modal *) > tbody > tr.cron-row > td.cj-sched { grid-area: 2 / 1 / 2 / 3; }
+    .page-content table.cron-table:has(> thead):not(.table-keep):not(.modal *) > tbody > tr.cron-row > td.cj-sched .form-select, .page-content table.cron-table:has(> thead):not(.table-keep):not(.modal *) > tbody > tr.cron-row > td.cj-sched .form-control { width: 100% !important; flex: 1 1 100%; }
+    .page-content table.cron-table:has(> thead):not(.table-keep):not(.modal *) > tbody > tr.cron-row > td.cj-sched .d-flex { gap: 6px !important; }
+    .page-content table.cron-table:has(> thead):not(.table-keep):not(.modal *) > tbody > tr.cron-row > td.cj-last { grid-area: 3 / 1 / 3 / 4; padding-top: 2px !important; border-top: 1px dashed var(--card-border, rgba(128,128,128,.2)) !important; }
+    .page-content table.cron-table:has(> thead):not(.table-keep):not(.modal *) > tbody > tr.cron-row > td.cj-act { grid-area: 2 / 3; text-align: right !important; white-space: nowrap; }
+    .page-content table.cron-table:has(> thead):not(.table-keep):not(.modal *) > tbody > tr.cron-row > td.cj-act:empty { display: none !important; }
+    .cron-off .cron-job-name, .cron-off td.cj-job { opacity: .85; }
+    .cron-table .cj-sched .form-select-sm { height: 36px; font-size: .9rem; }
+    .cron-table .cj-act .btn { width: 36px; height: 36px; padding: 0; display: inline-flex; align-items: center; justify-content: center; border-radius: 50%; }
+    .cron-table .cron-job-name { font-size: .95rem; }
+    .cron-note { max-width: 100%; }
+    .cron-search-wrap { width: 100%; flex: 1 1 100%; }
+    .cron-toolbar { gap: 6px; padding: 10px 12px; }
+}
 </style>

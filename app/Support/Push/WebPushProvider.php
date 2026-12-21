@@ -3,8 +3,7 @@
 namespace App\Support\Push;
 
 use App\Support\PushSettings;
-use Minishlink\WebPush\Subscription;
-use Minishlink\WebPush\WebPush;
+use Illuminate\Support\Facades\Http;
 use Modules\Settings\Models\PushDevice;
 
 /**
@@ -51,22 +50,26 @@ final class WebPushProvider implements PushProvider
         }
 
         try {
-            $webPush = new WebPush(['VAPID' => [
-                'subject' => $vapid['subject'], 'publicKey' => $vapid['public'], 'privateKey' => $vapid['private'],
-            ]], ['TTL' => 3600, 'urgency' => 'high'], new \GuzzleHttp\Client(['timeout' => 10, 'connect_timeout' => 5]));
-
-            $report = $webPush->sendOneNotification(
-                Subscription::create(['endpoint' => $device->endpoint, 'publicKey' => $device->p256dh, 'authToken' => $device->auth, 'contentEncoding' => 'aes128gcm']),
+            $body = WebPushCrypto::encrypt(
                 json_encode($message, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+                WebPushCrypto::unb64((string) $device->p256dh),
+                WebPushCrypto::unb64((string) $device->auth),
+            );
+            $headers = WebPushCrypto::headers(
+                (string) $device->endpoint, $vapid['subject'], WebPushCrypto::unb64($vapid['public']), WebPushCrypto::unb64($vapid['private']), 3600, 'high',
             );
 
-            if ($report->isSuccess()) {
+            $response = Http::withHeaders($headers)->withBody($body, 'application/octet-stream')
+                ->timeout(10)->connectTimeout(5)->post((string) $device->endpoint);
+
+            if ($response->successful()) {
                 return 'ok';
             }
 
-            $this->lastError = mb_substr((string) $report->getReason(), 0, 300);
+            $this->lastError = mb_substr('HTTP '.$response->status().' '.trim((string) $response->body()), 0, 300);
 
-            return $report->isSubscriptionExpired() ? 'gone' : 'retry';
+            // 404 / 410: the browser removed the subscription for good
+            return in_array($response->status(), [404, 410], true) ? 'gone' : 'retry';
         } catch (\Throwable $e) {
             $this->lastError = mb_substr($e->getMessage(), 0, 300);
 

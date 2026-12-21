@@ -223,7 +223,7 @@ async function doDestructive(action) {
             <div class="op-head"><span class="op-ic" style="--c:#0891b2"><i class="bi bi-layout-text-sidebar-reverse"></i></span><div><h6>Structure</h6><p>Columns of "{{ info.table }}". Change or drop a column; each change asks for your master password.</p></div></div>
             <div v-if="!structure" class="op-hint">Loading columns…</div>
             <div v-else class="table-responsive">
-                <table class="table table-sm table-hover align-middle op-tbl mb-0">
+                <table class="table table-sm table-hover align-middle op-tbl mb-0 table-keep">
                     <thead><tr><th>#</th><th>Name</th><th>Type</th><th>Collation</th><th>Attributes</th><th>Null</th><th>Default</th><th>Comments</th><th>Extra</th><th class="text-end">Action</th></tr></thead>
                     <tbody>
                         <tr v-for="c in structure.columns" :key="c.name">
@@ -366,6 +366,14 @@ async function doDestructive(action) {
 
 <style scoped>
 .op-intro { margin: 0 0 14px; font-size: .84rem; color: var(--text-muted); }
+@media (max-width: 767.98px) {
+    .op-pick-sel { flex: 1 1 100%; min-width: 0; }
+    .op-card { padding: 12px; }
+    .op-path { flex-wrap: wrap; }
+    .op-db { max-width: 100%; }
+    .op-foot .btn { flex: 1 1 auto; }
+    .op-dialog { padding: 14px; border-radius: 12px; }
+}
 .op-pick { display: flex; flex-wrap: wrap; gap: 12px 18px; align-items: flex-end; margin-bottom: 14px; }
 .op-pick-sel { flex: 0 1 460px; min-width: 260px; }
 .op-chips { display: flex; flex-wrap: wrap; gap: 6px; padding-bottom: 4px; }

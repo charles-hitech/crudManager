@@ -175,15 +175,15 @@ function copy(e) {
                     <p class="mt-2 mb-0">No log entries found.</p>
                 </div>
                 <div v-else class="table-responsive">
-                    <table class="table table-sm table-hover mb-0" style="min-width: 760px">
+                    <table class="table table-sm table-hover mb-0 ll-table" style="min-width: 760px">
                         <thead class="table-light"><tr><th v-if="canWrite" style="width: 40px"><input type="checkbox" class="form-check-input" :checked="allSelected" title="Select all on this page" @change="toggleAll" /></th><th style="width: 170px">Date &amp; Time</th><th style="width: 120px">Level</th><th>Message</th><th class="text-end" style="width: 150px">Action</th></tr></thead>
                         <tbody>
-                            <tr v-for="(e, i) in lm.shown.value" :key="i" role="button" @click="detail = e">
-                                <td v-if="canWrite" @click.stop><input type="checkbox" class="form-check-input" :checked="selected.has(e.id)" @change="toggleOne(e.id)" /></td>
-                                <td class="text-nowrap">{{ e.at }}</td>
-                                <td><span :class="badge(e.level)">{{ e.level }}</span></td>
-                                <td style="word-break: break-word">{{ e.message }}</td>
-                                <td class="text-end text-nowrap"><button type="button" class="btn btn-sm btn-outline-primary" @click.stop="detail = e"><i class="bi bi-eye"></i> Details</button> <button v-if="canWrite" type="button" class="btn btn-sm btn-outline-danger" title="Delete" @click.stop="deleteIds = [e.id]"><i class="bi bi-trash"></i></button></td>
+                            <tr v-for="(e, i) in lm.shown.value" :key="i" class="ll-row" role="button" @click="detail = e">
+                                <td v-if="canWrite" class="ll-sel" @click.stop><input type="checkbox" class="form-check-input" :checked="selected.has(e.id)" @change="toggleOne(e.id)" /></td>
+                                <td class="text-nowrap ll-at">{{ e.at }}</td>
+                                <td class="ll-lvl"><span :class="badge(e.level)">{{ e.level }}</span></td>
+                                <td class="ll-msg" style="word-break: break-word">{{ e.message }}</td>
+                                <td class="text-end text-nowrap ll-act"><button type="button" class="btn btn-sm btn-outline-primary" @click.stop="detail = e"><i class="bi bi-eye"></i> Details</button> <button v-if="canWrite" type="button" class="btn btn-sm btn-outline-danger" title="Delete" @click.stop="deleteIds = [e.id]"><i class="bi bi-trash"></i></button></td>
                             </tr>
                         </tbody>
                     </table>
@@ -288,3 +288,26 @@ function copy(e) {
         </div>
     </div>
 </template>
+
+<style scoped>
+@media (max-width: 767.98px) {
+    .ll-table { min-width: 0 !important; }
+    .page-content table.ll-table:has(> thead):not(.table-keep):not(.modal *) > thead { display: none !important; }
+    .page-content table.ll-table:has(> thead):not(.table-keep):not(.modal *) > tbody > tr.ll-row {
+        display: grid !important; grid-template-columns: auto 1fr auto; column-gap: 8px; row-gap: 4px;
+        align-items: center; padding: 9px 10px !important; margin-bottom: 8px; border: 1px solid rgba(100,116,139,.22) !important; border-radius: 12px;
+    }
+    .page-content table.ll-table:has(> thead):not(.table-keep):not(.modal *) > tbody > tr.ll-row > td {
+        display: block !important; padding: 0 !important; border: 0 !important; width: auto !important; text-align: left !important;
+    }
+    .page-content table.ll-table > tbody > tr.ll-row > td::before { display: none !important; content: none !important; }
+    .ll-row .ll-sel { grid-column: 1; grid-row: 1; }
+    .ll-row .ll-at { grid-column: 2; grid-row: 1; font-size: .72rem; color: #64748b; }
+    .ll-row .ll-lvl { grid-column: 3; grid-row: 1; justify-self: end; }
+    .page-content table.ll-table:has(> thead):not(.table-keep):not(.modal *) > tbody > tr.ll-row > td.ll-msg { grid-column: 1 / -1; grid-row: 2; font-size: .8rem; line-height: 1.35;
+        display: -webkit-box !important; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden !important; max-height: 2.8em; overflow-wrap: anywhere; word-break: break-word; }
+    .page-content table.ll-table:has(> thead):not(.table-keep):not(.modal *) > tbody > tr.ll-row > td.ll-act { grid-column: 1 / -1; grid-row: 3; text-align: right !important; justify-self: end; }
+    .ll-row .ll-act .btn { padding: 2px 9px; font-size: .72rem; }
+    .ll-row:not(:has(.ll-sel)) .ll-at { grid-column: 1 / 3; }
+}
+</style>

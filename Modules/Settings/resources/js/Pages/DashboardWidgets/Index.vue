@@ -11,9 +11,12 @@ const props = defineProps({
     icons: Array,
     tones: Array,
     canWrite: Boolean,
+    blocks: Object, // current block headings
+    blockDefaults: Object,
+    blockOrder: Array, // block keys in Dashboard order
 });
 
-const toRows = (ws) => ws.map((w) => ({ id: w.id, label: w.label, type: w.type, enabled: w.enabled, custom: !!w.custom, def: w.def ?? null }));
+const toRows = (ws) => ws.map((w) => ({ id: w.id, label: w.label, type: w.type, enabled: w.enabled, custom: !!w.custom, def: w.def ?? null, icon: w.icon ?? null, tone: w.tone ?? null, default_label: w.default_label ?? w.label, default_icon: w.default_icon ?? null, styleable: !!w.styleable, sub: w.sub ?? null, default_sub: w.default_sub ?? null, colors: w.colors ?? null, default_colors: w.default_colors ?? null }));
 // Local copy of the server list. Every change (confirmed on/off, drag-drop, show/hide all) is saved straight away.
 const list = ref(toRows(props.widgets));
 watch(() => props.widgets, (ws) => (list.value = toRows(ws))); // after add / edit / delete / save
@@ -24,6 +27,7 @@ const typeIcon = { count: 'bi-123', table: 'bi-table', chart: 'bi-bar-chart-line
 const inGroup = (type) => list.value.filter((w) => w.type === type);
 // ---- Search: filters rows by name; groups with a match open by themselves, others are hidden ----
 const search = ref('');
+const blocksOpen = ref(false); // the order / headings card starts collapsed
 const q = computed(() => search.value.trim().toLowerCase());
 const visibleInGroup = (type) => inGroup(type).filter((w) => !q.value || w.label.toLowerCase().includes(q.value));
 const hasMatches = computed(() => Object.keys(props.groups).some((t) => visibleInGroup(t).length));
@@ -43,6 +47,58 @@ function persist(done) {
         onError: () => (list.value = toRows(props.widgets)),
         onFinish: () => { saving.value = false; done?.(); },
     });
+}
+
+// ---- Names, icons and colours of the built-in cards + the two block headings ----
+const blockLabels = {};
+const blockForm = reactive({ ...props.blockDefaults, ...(props.blocks ?? {}) });
+watch(() => props.blocks, (b) => { if (b) Object.assign(blockForm, b); });
+const orderForm = ref([...(props.blockOrder ?? Object.keys(props.blockDefaults))]);
+watch(() => props.blockOrder, (o) => { if (o) orderForm.value = [...o]; });
+function moveBlock(i, d) {
+    const j = i + d;
+    if (j < 0 || j >= orderForm.value.length) return;
+    const o = [...orderForm.value];
+    [o[i], o[j]] = [o[j], o[i]];
+    orderForm.value = o;
+}
+const styleBox = ref(null); // { w, title, icon, tone }
+const tonesLabel = { primary: 'Blue / accent', success: 'Green', warning: 'Orange', danger: 'Red' };
+function openStyle(w) {
+    styleBox.value = { w, title: w.label === w.default_label ? '' : w.label, sub: w.default_sub && w.sub !== w.default_sub ? (w.sub ?? '') : '', icon: w.icon, tone: w.tone || '', colors: w.default_colors ? { ...w.default_colors, ...(w.colors ?? {}) } : null };
+}
+function stylePayload() {
+    const cards = {};
+    for (const w of list.value.filter((x) => x.styleable)) {
+        cards[w.id] = { title: w.label === w.default_label ? '' : w.label, sub: w.default_sub && w.sub && w.sub !== w.default_sub ? w.sub : '', icon: w.icon && w.icon !== w.default_icon ? w.icon : null, tone: w.tone || null, colors: w.default_colors ? (w.colors ?? w.default_colors) : undefined };
+    }
+    const blocks = {};
+    for (const k of Object.keys(props.blockDefaults)) blocks[k] = (blockForm[k] ?? '').trim() === props.blockDefaults[k] ? '' : blockForm[k];
+    return { cards, blocks, order: orderForm.value };
+}
+function postStyle(done) {
+    saving.value = true;
+    router.post('/settings/dashboard-widgets/style', stylePayload(), {
+        preserveScroll: true,
+        onSuccess: () => { saved.value = true; clearTimeout(savedTimer); savedTimer = setTimeout(() => (saved.value = false), 2500); styleBox.value = null; },
+        onError: (e) => { styleErrors.value = e; list.value = toRows(props.widgets); },
+        onFinish: () => { saving.value = false; done?.(); },
+    });
+}
+const styleErrors = ref({});
+function saveStyleBox() {
+    const b = styleBox.value;
+    b.w.label = b.title.trim() || b.w.default_label;
+    if (b.w.default_sub) b.w.sub = b.sub.trim() || b.w.default_sub;
+    b.w.icon = b.icon || b.w.default_icon;
+    b.w.tone = b.tone || null;
+    if (b.colors) b.w.colors = { ...b.colors };
+    styleErrors.value = {};
+    postStyle();
+}
+function resetStyleBox() {
+    const b = styleBox.value;
+    b.title = ''; b.sub = ''; b.icon = b.w.default_icon; b.tone = ''; if (b.w.default_colors) b.colors = { ...b.w.default_colors };
 }
 
 // ---- On / off: ask first, then save ----
@@ -157,7 +213,7 @@ const open = ref(false);
 const editId = ref(null);
 const errors = ref({});
 const busy = ref(false);
-const blank = () => ({ type: 'count', title: '', source: 'sync_log', filters: {}, columns: [], group_by: 'day', window: '7', limit: 8, aggregate: 'count', sum_column: '', metric: 'total', style: 'bar', icon: 'bar-chart', tone: 'primary', link: '', size: 'half' });
+const blank = () => ({ type: 'count', title: '', source: Object.keys(props.sources ?? {})[0] ?? '', filters: {}, columns: [], group_by: 'day', window: '7', limit: 8, aggregate: 'count', sum_column: '', metric: 'total', style: 'bar', icon: 'bar-chart', tone: 'primary', link: '', size: 'half' });
 const form = reactive(blank());
 const src = computed(() => props.sources[form.source]);
 function toggleF(key, v) {
@@ -166,6 +222,12 @@ function toggleF(key, v) {
     if (next.length) form.filters[key] = next; else delete form.filters[key];
 }
 const plain = computed(() => Object.entries(props.sources).filter(([, s]) => !s.data_screen));
+// Data source dropdown groups; Data Studio screens stay last
+const grouped = computed(() => {
+    const g = {};
+    for (const [k, s] of plain.value) (g[s.group || 'Logs'] ??= []).push([k, s]);
+    return Object.entries(g);
+});
 const screens = computed(() => Object.entries(props.sources).filter(([, s]) => s.data_screen));
 const types = { count: 'Count block', table: 'Table / list', chart: 'Chart' };
 // A Data Studio screen only offers the kinds of block its Analytics settings switched on
@@ -180,6 +242,8 @@ function onSource() {
     form.sum_column = src.value.sums?.[0]?.key ?? '';
     form.metric = 'total';
     if (!src.value.timed) form.window = '0';
+    else if (src.value.group?.endsWith('records')) form.window = '1'; // record counts default to "today"
+    form.link = src.value.link || '';
     // A Data Studio screen: start from what its Analytics report shows (blocks, style, rows, breakdowns)
     if (src.value.data_screen) {
         const ok = Object.keys(typeList.value).filter((t) => src.value.blocks?.[t === 'count' ? 'count' : t === 'chart' ? 'chart' : 'table'] !== false);
@@ -192,7 +256,6 @@ function onSource() {
 function openNew() {
     Object.assign(form, blank());
     onSource();
-    form.window = '7';
     if (!src.value.timed) form.window = '0';
     editId.value = null;
     errors.value = {};
@@ -245,7 +308,7 @@ const firstError = computed(() => Object.values(errors.value)[0]);
     <div class="d-flex justify-content-between align-items-start flex-wrap gap-2 mb-4">
         <div>
             <PageTitle />
-            <p class="text-muted mb-0">Choose which blocks, tables and charts appear on the Dashboard, and their order. You can also build new ones. Applies to all users.</p>
+            <p class="text-muted mb-0">Choose which blocks, tables and charts show on the Dashboard, and their order. Applies to all users.</p>
         </div>
         <div v-if="canWrite" class="d-flex gap-2">
             <button type="button" class="btn btn-reload" @click="openNew"><i class="bi bi-plus-lg"></i> Add widget</button>
@@ -264,6 +327,31 @@ const firstError = computed(() => Object.values(errors.value)[0]);
             <input v-model="search" type="search" class="form-control form-control-sm dw-search" placeholder="Search widgets…" @keydown.esc="search = ''" />
             <button v-if="search" type="button" class="btn btn-sm btn-outline-danger" @click="search = ''"><i class="bi bi-x-circle"></i> Reset</button>
             <button type="button" class="btn btn-sm btn-reload" :disabled="!!q" @click="toggleAllGroups"><i :class="['bi', allOpen ? 'bi-chevron-bar-contract' : 'bi-chevron-bar-expand']"></i> {{ allOpen ? 'Collapse all' : 'Expand all' }}</button>
+        </div>
+    </div>
+    <div v-if="canWrite" class="card dw-card mb-3">
+        <div class="dw-head" role="button" tabindex="0" :aria-expanded="blocksOpen" @click="blocksOpen = !blocksOpen" @keydown.enter.prevent="blocksOpen = !blocksOpen" @keydown.space.prevent="blocksOpen = !blocksOpen">
+            <span class="dw-ico"><i class="bi bi-layout-text-window"></i></span>
+            <div class="dw-head-text">
+                <span class="dw-title">Dashboard blocks</span>
+                <span class="dw-sub">Order and headings<template v-if="!blocksOpen"> · click to expand</template></span>
+            </div>
+            <i :class="['bi bi-chevron-down dw-chev', { 'dw-chev-open': blocksOpen }]"></i>
+        </div>
+        <div v-show="blocksOpen" class="card-body py-3 dw-blocks">
+            <div class="row g-2 mb-2">
+                <div v-for="(k, i) in orderForm" :key="k" class="col-12 col-md-6">
+                    <div class="d-flex align-items-center gap-2">
+                        <span class="text-muted small" style="width: 1.2rem">{{ i + 1 }}.</span>
+                        <input v-model="blockForm[k]" type="text" maxlength="40" class="form-control form-control-sm" :placeholder="blockDefaults[k]" :aria-label="blockLabels[k] ?? k" />
+                        <button type="button" class="dw-btn dw-btn-edit" title="Move up" :disabled="i === 0" @click="moveBlock(i, -1)"><i class="bi bi-arrow-up"></i></button>
+                        <button type="button" class="dw-btn dw-btn-edit" title="Move down" :disabled="i === orderForm.length - 1" @click="moveBlock(i, 1)"><i class="bi bi-arrow-down"></i></button>
+                    </div>
+                    <div class="form-text ms-4 mt-0">{{ blockLabels[k] }}</div>
+                </div>
+            </div>
+            <button type="button" class="btn btn-sm btn-primary" :disabled="saving" @click="postStyle()">Save blocks</button>
+            <div class="form-text">Shown on the Dashboard in this order. Use <i class="bi bi-pencil"></i> on a card below to rename it or change its icon and colour.</div>
         </div>
     </div>
     <div v-if="q && !hasMatches" class="dw-empty card dw-card mb-3 py-4"><i class="bi bi-search fs-3 d-block mb-1"></i>No widget matches "{{ search }}".</div>
@@ -297,7 +385,7 @@ const firstError = computed(() => Object.values(errors.value)[0]);
                     <span :class="['dw-pill', w.enabled ? 'dw-pill-on' : 'dw-pill-off']"><i class="dw-dot"></i>{{ w.enabled ? 'Shown' : 'Hidden' }}</span>
                     <!-- Fixed slot on every row so the status pill and arrows line up whether or not the row has edit / delete -->
                     <span v-if="canWrite" class="dw-btns dw-btns-slot">
-                        <button type="button" class="dw-btn dw-btn-edit" :title="w.custom ? 'Edit widget' : 'Customize: make an editable copy of this widget'" @click="w.custom ? openEdit(w) : openCopy(w)"><i :class="['bi', w.custom ? 'bi-pencil' : 'bi-files']"></i></button>
+                        <button v-if="w.custom || w.styleable" type="button" class="dw-btn dw-btn-edit" :title="w.custom ? 'Edit widget' : 'Edit name, text, icon and colour'" @click="w.custom ? openEdit(w) : openStyle(w)"><i class="bi bi-pencil"></i></button>
                         <button type="button" class="dw-btn dw-btn-danger" :disabled="!w.custom && !w.enabled" :title="w.custom ? 'Delete widget' : w.enabled ? 'Hide this widget (bring it back with the switch or Show all)' : 'Already hidden'" @click="remove(w)"><i :class="['bi', w.custom ? 'bi-trash' : 'bi-eye-slash']"></i></button>
                     </span>
                 </div>
@@ -321,6 +409,49 @@ const firstError = computed(() => Object.values(errors.value)[0]);
         </template>
     </AppModal>
 
+    <!-- Name / icon / colour of a built-in card -->
+    <AppModal :show="!!styleBox" dialog-class="modal-dialog-centered" @close="styleBox = null">
+        <template v-if="styleBox">
+            <div class="modal-header">
+                <h5 class="modal-title"><i class="bi bi-palette me-1"></i> Card name, text, icon and colour</h5>
+                <button type="button" class="btn-close" aria-label="Close" @click="styleBox = null"></button>
+            </div>
+            <div class="modal-body">
+                <label class="form-label">Name</label>
+                <input v-model="styleBox.title" type="text" maxlength="40" class="form-control mb-1" :placeholder="styleBox.w.default_label" />
+                <div v-if="styleErrors['cards.' + styleBox.w.id + '.title']" class="text-danger small">{{ styleErrors['cards.' + styleBox.w.id + '.title'] }}</div>
+                <div class="form-text mb-3">Empty = the default name ({{ styleBox.w.default_label }}).</div>
+                <template v-if="styleBox.w.default_sub">
+                    <label class="form-label">Small text under the number</label>
+                    <input v-model="styleBox.sub" type="text" maxlength="40" class="form-control mb-1" :placeholder="styleBox.w.default_sub" />
+                    <div class="form-text mb-3">Empty = the default text ({{ styleBox.w.default_sub }}).</div>
+                </template>
+                <label class="form-label">Icon</label>
+                <div class="d-flex flex-wrap gap-2 mb-3">
+                    <button v-for="i in icons" :key="i" type="button" :class="['btn btn-sm', styleBox.icon === i ? 'btn-primary' : 'btn-outline-secondary']" :title="i" @click="styleBox.icon = i"><i :class="['bi', 'bi-' + i]"></i></button>
+                </div>
+                <template v-if="styleBox.colors">
+                    <label class="form-label">Chart colours</label>
+                    <div class="d-flex flex-wrap gap-3 mb-3">
+                        <label v-for="(c, k) in styleBox.colors" :key="k" class="d-flex align-items-center gap-2 small text-capitalize">
+                            <input v-model="styleBox.colors[k]" type="color" class="form-control form-control-color p-1" style="width: 2.6rem; height: 2.2rem;" /> {{ k === 'ok' ? 'Successful' : k === 'bad' ? 'Failed' : k }}
+                        </label>
+                    </div>
+                </template>
+                <label class="form-label">Accent colour</label>
+                <select v-model="styleBox.tone" class="form-select">
+                    <option value="">Default</option>
+                    <option v-for="t in tones" :key="t" :value="t">{{ tonesLabel[t] ?? t }}</option>
+                </select>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-link me-auto" @click="resetStyleBox">Reset to default</button>
+                <button type="button" class="btn btn-reload" @click="styleBox = null">Cancel</button>
+                <button type="button" class="btn btn-primary" :disabled="saving" @click="saveStyleBox">Save</button>
+            </div>
+        </template>
+    </AppModal>
+
     <!-- Add / edit widget -->
     <AppModal :show="open" dialog-class="modal-lg modal-dialog-centered modal-dialog-scrollable" @close="open = false">
         <div class="modal-header">
@@ -338,12 +469,14 @@ const firstError = computed(() => Object.values(errors.value)[0]);
                 </div>
                 <div class="col-md-8">
                     <label class="form-label">Title</label>
-                    <input v-model="form.title" type="text" maxlength="60" class="form-control" placeholder="e.g. Failed syncs this week" />
+                    <input v-model="form.title" type="text" maxlength="60" class="form-control" placeholder="e.g. Failed logins this week" />
                 </div>
                 <div class="col-md-6">
                     <label class="form-label">Data source</label>
                     <select v-model="form.source" class="form-select" @change="onSource">
-                        <option v-for="[k, s] in plain" :key="k" :value="k">{{ s.label }}</option>
+                        <optgroup v-for="[name, list] in grouped" :key="name" :label="name">
+                            <option v-for="[k, s] in list" :key="k" :value="k">{{ s.label }}</option>
+                        </optgroup>
                         <optgroup v-if="screens.length" label="Data Studio screens">
                             <option v-for="[k, s] in screens" :key="k" :value="k">{{ s.label }}</option>
                         </optgroup>
@@ -464,7 +597,7 @@ const firstError = computed(() => Object.values(errors.value)[0]);
                 </div>
                 <div class="col-md-4">
                     <label class="form-label">Link (optional)</label>
-                    <input v-model="form.link" type="text" maxlength="120" class="form-control" placeholder="/sync-history" />
+                    <input v-model="form.link" type="text" maxlength="120" class="form-control" placeholder="/logs" />
                 </div>
             </div>
             <p class="text-muted small mt-3 mb-0">New widgets are shown on the Dashboard right away and can be hidden or reordered above. Only approved data sources and fields are available.</p>
@@ -525,7 +658,7 @@ const firstError = computed(() => Object.values(errors.value)[0]);
 .dw-btn { width: 30px; height: 30px; display: inline-flex; align-items: center; justify-content: center; border: 1px solid var(--bs-border-color, #dee2e6); border-radius: 8px; background: var(--bs-body-bg, #fff); color: var(--bs-body-color, #212529); font-size: 0.85rem; }
 .dw-btn:hover:not(:disabled) { background: var(--bs-tertiary-bg, #f1f3f5); }
 .dw-btn:disabled { opacity: 0.35; cursor: not-allowed; }
-.dw-btns-slot { width: 64px; justify-content: flex-end; }
+.dw-btns-slot { width: 70px; justify-content: flex-end; }
 .dw-pill { min-width: 78px; justify-content: center; }
 .dw-btn-edit { color: #0b5ed7; }
 .dw-btn-danger { color: #dc3545; }
@@ -534,6 +667,21 @@ const firstError = computed(() => Object.values(errors.value)[0]);
 
 @media (prefers-reduced-motion: reduce) { .dw-body, .dw-chev { transition: none; } }
 @media (max-width: 575.98px) {
+    .dw-toolbar { gap: 8px; }
+    .dw-toolbar > .small { width: 100%; font-size: .72rem; }
+    .dw-tools { width: 100%; flex-wrap: nowrap; }
+    .dw-search { flex: 1 1 auto; width: auto; min-width: 0; height: 34px; border-radius: 10px; }
+    .dw-tools .btn { flex: none; height: 34px; white-space: nowrap; font-size: .76rem; padding: 0 10px; border-radius: 10px; }
+    .dw-card { border-radius: 12px; }
+    .dw-head { padding: 10px 12px; gap: 10px; }
+    .dw-ico { width: 30px; height: 30px; font-size: .95rem; }
+    .dw-title { font-size: .92rem; }
+    .dw-sub { font-size: .7rem; }
+    .dw-head-actions .btn { height: 28px; font-size: .72rem; padding: 0 12px; border-radius: 8px; }
+    .dw-row { padding: 8px 12px; gap: 8px; }
+    .dw-pill { min-width: 0; padding: 2px 8px; font-size: .68rem; }
+    .dw-btn { width: 28px; height: 28px; }
+    .dw-blocks .col-12 { margin-bottom: 2px; }
     .dw-head { flex-wrap: wrap; }
     .dw-chev { margin-right: 0; margin-left: auto; }
     .dw-head-actions { width: 100%; }

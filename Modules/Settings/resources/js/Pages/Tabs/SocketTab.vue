@@ -3,6 +3,7 @@ import { computed, onMounted, reactive, ref, watch } from 'vue';
 import { Link, router, useForm } from '@inertiajs/vue3';
 import { pinHeaders, withMasterPin } from '@/composables/useConfirm.js';
 import { startTimer } from '@/composables/useTimed.js';
+import { useCompactCards } from '@/composables/useCompactCards.js';
 import ResponseTime from '@/Components/ResponseTime.vue';
 
 
@@ -19,6 +20,7 @@ const form = useForm({
     app_id: f0.app_id ?? '', app_key: f0.app_key ?? '', app_secret: '',
     host: f0.host ?? '127.0.0.1', port: f0.port ?? '8080', scheme: f0.scheme ?? 'http',
     public_host: f0.public_host ?? '', public_port: f0.public_port ?? '443', public_scheme: f0.public_scheme ?? 'https',
+    auto_start: f0.auto_start ?? true,
 });
 const hasSecret = computed(() => !!props.socket.form?.has_secret);
 const connectionReady = computed(() => !!form.app_key && (hasSecret.value || !!form.app_secret));
@@ -39,6 +41,11 @@ function generate() {
 }
 
 // ---------------------------------------------------------------- server status + control (start / stop / restart need the master PIN)
+// The connection form starts collapsed (it is set once); it opens by itself when a save is refused.
+const { compact, shown: cardShown } = useCompactCards(); // cards fold only on phones
+const connOpen = ref(false);
+const coOpen = ref(false); // companies list starts collapsed too
+watch(() => form.hasErrors, (e) => { if (e) connOpen.value = true; });
 const running = ref(null); // null = not checked yet
 const busy = ref('');
 const msg = ref(null); // { ok, message }
@@ -136,7 +143,7 @@ const initial = (name) => (name || '?').trim().charAt(0).toUpperCase();
 </script>
 
 <template>
-    <div class="sk">
+    <div :class="['sk', { 'sk-wide': !compact }]">
         <!-- 1. Status + control -->
         <section class="sk-hero" :class="'is-' + state">
             <div class="sk-hero-main">
@@ -168,14 +175,17 @@ const initial = (name) => (name || '?').trim().charAt(0).toUpperCase();
         <div class="row g-4">
             <!-- 2. Connection -->
             <div class="col-xl-7">
-                <section class="sk-card h-100">
-                    <header class="sk-card-head">
+                <section class="sk-card h-100" :class="{ 'is-collapsed': !cardShown(connOpen) }">
+                    <button type="button" class="sk-card-head sk-card-toggle" :aria-expanded="cardShown(connOpen)" @click="compact && (connOpen = !connOpen)">
                         <span class="gs-icon"><i class="bi bi-plug"></i></span>
-                        <div>
+                        <div class="sk-card-headtext">
                             <h5>Connection</h5>
                             <div class="sk-card-sub">One socket server for all companies. The secret is stored encrypted and never shown again.</div>
                         </div>
-                    </header>
+                        <span v-if="!cardShown(connOpen)" class="sk-card-summary">{{ serverUrl }}</span>
+                        <i :class="['bi sk-chev', cardShown(connOpen) ? 'bi-chevron-up' : 'bi-chevron-down']"></i>
+                    </button>
+                    <div v-show="cardShown(connOpen)" class="sk-card-body">
 
                     <div class="sk-group">
                         <div class="sk-group-title"><span class="sk-step">1</span>Key</div>
@@ -215,25 +225,37 @@ const initial = (name) => (name || '?').trim().charAt(0).toUpperCase();
                         <div v-if="form.public_scheme === 'http' && siteIsHttps" class="sk-warn"><i class="bi bi-exclamation-triangle me-1"></i>This site uses https, so browsers block a plain ws:// connection. Use https (wss).</div>
                     </div>
 
+                    <div class="sk-group">
+                        <div class="form-check form-switch">
+                            <input id="sk-auto-start" v-model="form.auto_start" type="checkbox" class="form-check-input" :disabled="!canWrite" />
+                            <label class="form-check-label" for="sk-auto-start">Start the socket server automatically if it stops</label>
+                        </div>
+                        <div class="sk-hint">Checked once a minute by the server cron (schedule:run); it only acts when the server does not answer, and needs permission to start processes. On a Linux server a supervisor / systemd unit for <code>php artisan reverb:start</code> is still the most reliable.</div>
+                    </div>
+
                     <footer class="sk-actions">
                         <button type="button" class="btn btn-primary" :disabled="!canWrite || form.processing || !form.isDirty" @click="saveConnection"><i class="bi bi-save me-1"></i>Save connection</button>
                         <button type="button" class="btn btn-outline-secondary" :disabled="!!busy || !available" @click="testConnection"><i class="bi bi-plug me-1"></i>{{ busy === 'test' ? 'Testing...' : 'Test connection' }}</button>
                         <span v-if="!connectionReady" class="sk-hint ms-auto">Add an app key and secret to switch live updates on.</span>
                         <span v-else-if="form.isDirty" class="sk-hint ms-auto">Unsaved changes</span>
                     </footer>
+                </div>
                 </section>
             </div>
 
             <!-- 3. Companies -->
             <div class="col-xl-5">
-                <section class="sk-card h-100">
-                    <header class="sk-card-head">
+                <section class="sk-card h-100" :class="{ 'is-collapsed': !cardShown(coOpen) }">
+                    <button type="button" class="sk-card-head sk-card-toggle" :aria-expanded="cardShown(coOpen)" @click="compact && (coOpen = !coOpen)">
                         <span class="gs-icon"><i class="bi bi-buildings"></i></span>
-                        <div>
+                        <div class="sk-card-headtext">
                             <h5>Companies</h5>
                             <div class="sk-card-sub">Switch live updates on or off for each company. Every company has its own private channel.</div>
                         </div>
-                    </header>
+                        <span v-if="!cardShown(coOpen)" class="sk-card-summary">{{ onCount }} of {{ rows.length }} on</span>
+                        <i :class="['bi sk-chev', cardShown(coOpen) ? 'bi-chevron-up' : 'bi-chevron-down']"></i>
+                    </button>
+                    <div v-show="cardShown(coOpen)" class="sk-card-body">
 
                     <input v-if="rows.length > PER" v-model="q" type="search" class="form-control form-control-sm mb-2" placeholder="Search company..." />
                     <div v-if="rows.length > 1" class="sk-bulk">
@@ -267,6 +289,7 @@ const initial = (name) => (name || '?').trim().charAt(0).toUpperCase();
                         <button type="button" class="btn btn-primary" :disabled="!canWrite || !available || !dirty || saving" @click="saveCompanies"><i class="bi bi-save me-1"></i>Save companies</button>
                         <span class="sk-hint ms-auto">{{ available ? 'Applies on the next page load of that company.' : 'Set up the connection first.' }}</span>
                     </footer>
+                </div>
                 </section>
             </div>
         </div>
@@ -339,8 +362,45 @@ const initial = (name) => (name || '?').trim().charAt(0).toUpperCase();
 .sk-co-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
 .sk-co-mode { font-size: .76rem; opacity: .75; }
 
+/* Desktop: the cards are always open, so no chevron / summary chip and a normal cursor */
+.sk-wide .sk-chev, .sk-wide .sk-card-summary { display: none; }
+.sk-wide .sk-card-toggle { cursor: default; }
+.sk-card.is-collapsed { padding-top: .9rem; padding-bottom: .9rem; }
+.sk-card.is-collapsed .sk-card-head { margin-bottom: 0; }
+.sk-card-toggle { width: 100%; text-align: left; background: transparent; border: 0; padding: 0; color: inherit; align-items: center; }
+.sk-card-toggle:hover .sk-chev { opacity: 1; }
+.sk-card-headtext { flex: 1 1 auto; min-width: 0; }
+.sk-card-summary { font-family: var(--bs-font-monospace, monospace); font-size: .74rem; padding: 2px 9px; border-radius: 999px; background: rgba(128, 128, 128, .12); white-space: nowrap; max-width: 40%; overflow: hidden; text-overflow: ellipsis; }
+.sk-chev { opacity: .6; font-size: .95rem; flex: 0 0 auto; }
+.sk-card-body { display: flex; flex-direction: column; flex: 1 1 auto; }
+@media (max-width: 767.98px) {
+    .sk { gap: 1rem; }
+    .sk-hero { padding: .8rem .9rem; gap: .6rem; border-radius: 14px; }
+    .sk-hero-main { gap: .7rem; width: 100%; }
+    .sk-dot { width: 38px; height: 38px; font-size: 1.1rem; border-radius: 10px; }
+    .sk-title { font-size: 1.05rem; }
+    .sk-sub { font-size: .78rem; }
+    .sk-hero-actions { width: 100%; align-items: stretch; }
+    .sk-btns { display: grid; grid-template-columns: repeat(3, 1fr); gap: .4rem; }
+    .sk-btns { gap: .35rem; }
+    .sk-btns .btn { min-width: 0; height: 32px; padding: 0 .3rem; font-size: .78rem; display: inline-flex; align-items: center; justify-content: center; white-space: nowrap; }
+    .sk-btns .btn .bi { margin-right: 3px !important; font-size: .9rem; }
+    .sk-hint { text-align: center; font-size: .72rem; }
+    .sk-card { padding: .9rem .9rem; border-radius: 14px; }
+    .sk-card-head { margin-bottom: .8rem; }
+    .sk-card-sub { display: none; }
+
+    .sk-group { padding: .8rem 0; }
+    .sk-group-note { flex-basis: 100%; }
+    .sk-actions { flex-direction: column; align-items: stretch; }
+    .sk-actions .btn { width: 100%; }
+    .sk-actions .sk-hint { margin-left: 0 !important; text-align: center; }
+    .sk-bulk { flex-wrap: wrap; gap: .5rem; }
+    .sk-how > div { padding: .75rem .85rem; }
+}
 /* how it works */
 .sk-how { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 1rem; }
+@media (max-width: 767.98px) { .sk-how { display: none; } } /* hidden on phones (must come after the base rule) */
 .sk-how > div { display: grid; grid-template-columns: auto 1fr; column-gap: .75rem; row-gap: 2px; padding: 1rem 1.1rem; border-radius: 14px; background: rgba(128, 128, 128, .07); font-size: .84rem; }
 .sk-how i { grid-row: span 2; font-size: 1.3rem; color: rgb(var(--accent-rgb, 5, 150, 105)); align-self: center; }
 .sk-how strong { font-size: .9rem; }

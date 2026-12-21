@@ -31,7 +31,7 @@ class SensitiveColumnScannerTest extends TestCase
             $this->assertSame('medium', SensitiveColumnScanner::classify($c), $c);
         }
         // ids, timestamps, technical fields and credentials are not "personal data" here
-        foreach (['shopify_address_id', 'email_verified_at', 'ip_address', 'email_bidx', 'phone_bidx_l4', 'title', 'sku', 'password', 'api_token', 'discard_reason'] as $c) {
+        foreach (['billing_address_id', 'email_verified_at', 'ip_address', 'email_bidx', 'phone_bidx_l4', 'title', 'sku', 'password', 'api_token', 'discard_reason'] as $c) {
             $this->assertNull(SensitiveColumnScanner::classify($c), $c);
         }
     }

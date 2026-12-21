@@ -27,7 +27,7 @@ onBeforeUnmount(() => document.removeEventListener('mousedown', outside));
 
 <template>
     <div ref="box" class="us">
-        <div class="us-search"><i class="bi bi-search"></i><input v-model="q" type="search" class="form-control form-control-sm" :disabled="disabled" placeholder="Search a user by name, email or role" @focus="open = true" @input="open = true" /></div>
+        <div class="us-search"><i class="bi bi-search"></i><input v-model="q" type="search" class="form-control form-control-sm" :disabled="disabled" placeholder="Search name or email…" @focus="open = true" @input="open = true" /></div>
         <div v-if="open && (q || found.length)" class="us-list">
             <div v-if="!found.length" class="small text-muted p-2">No user found.</div>
             <button v-for="u in found" :key="u.id" type="button" class="us-user" @click="add(u)">

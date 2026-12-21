@@ -39,11 +39,11 @@ class AttemptLimiter
     }
 
     /** Count one wrong attempt. Returns the lock length in seconds when this attempt started the lock, otherwise 0. */
-    public static function fail(string $key, ?int $max = null): int
+    public static function fail(string $key, int $max = self::MAX_ATTEMPTS): int
     {
         $count = (int) Cache::get(self::failKey($key), 0) + 1;
 
-        if ($count >= ($max ?? self::MAX_ATTEMPTS)) {
+        if ($count >= $max) {
             Cache::forget(self::failKey($key));
             Cache::put(self::lockKey($key), now()->getTimestamp() + self::LOCK_SECONDS, self::LOCK_SECONDS);
 
@@ -56,9 +56,9 @@ class AttemptLimiter
     }
 
     /** Wrong attempts left before the lock. */
-    public static function attemptsLeft(string $key, ?int $max = null): int
+    public static function attemptsLeft(string $key, int $max = self::MAX_ATTEMPTS): int
     {
-        return max(0, ($max ?? self::MAX_ATTEMPTS) - (int) Cache::get(self::failKey($key), 0));
+        return max(0, $max - (int) Cache::get(self::failKey($key), 0));
     }
 
     /** Forget the wrong attempts (after a right answer). */

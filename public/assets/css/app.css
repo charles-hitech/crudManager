@@ -833,3 +833,6 @@ body, .card, .topbar, .form-control, .form-select, .table { transition: backgrou
 
 /* Dark theme: keep the sidebar distinct from the page instead of near-black */
 [data-bs-theme="dark"] .sidebar { background: #0d1830; border-right: 1px solid #1e2a44; }
+
+/* Caption under a stat card label ("Shopify" = the card counts the Shopify push status). */
+.stat-sub { font-size: 0.68rem; opacity: 0.75; line-height: 1.1; }

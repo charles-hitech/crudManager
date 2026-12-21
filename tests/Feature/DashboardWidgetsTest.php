@@ -22,18 +22,18 @@ class DashboardWidgetsTest extends TestCase
     {
         $def = WidgetSources::sanitize([
             'type' => 'table', 'title' => ' Errors ', 'source' => 'activity_log',
-            'filters' => ['level' => 'error', 'password' => 'x', 'category' => 'cron'],
+            'filters' => ['level' => 'error', 'password' => 'x', 'category' => 'auth'],
             'columns' => ['message', 'created_at', 'user_id', 'ip_address'],
             'limit' => 5, 'link' => '/logs',
         ]);
         $this->assertSame('Errors', $def['title']);
-        $this->assertSame(['level' => 'error', 'category' => 'cron'], $def['filters']);
+        $this->assertSame(['level' => 'error', 'category' => 'auth'], $def['filters']);
         $this->assertSame(['message', 'created_at'], $def['columns']);
     }
 
     public function test_sanitize_drops_bad_filter_values_and_defaults_columns(): void
     {
-        $def = WidgetSources::sanitize(['type' => 'table', 'title' => 'T', 'source' => 'activity_log', 'filters' => ['level' => 'nope']]);
+        $def = WidgetSources::sanitize(['type' => 'table', 'title' => 'T', 'source' => 'activity_log', 'filters' => ['status' => 'nope']]);
         $this->assertSame([], $def['filters']);
         $this->assertNotEmpty($def['columns']);
     }
@@ -55,10 +55,10 @@ class DashboardWidgetsTest extends TestCase
         }
     }
 
-    public function test_definitions_only_use_known_widget_types(): void
+    public function test_definitions_include_charts_tables_and_counts(): void
     {
         $types = array_unique(array_column(DashboardWidgets::definitions(), 'type'));
         sort($types);
-        $this->assertSame(['table'], $types); // the count and chart widgets were all ERPLY / Shopify sync widgets
+        $this->assertSame(['chart', 'count', 'table'], $types);
     }
 }

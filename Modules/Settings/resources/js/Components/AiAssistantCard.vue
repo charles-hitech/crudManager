@@ -4,6 +4,7 @@ import { useForm } from '@inertiajs/vue3';
 import { pinHeaders, withMasterPin } from '@/composables/useConfirm.js';
 import { startTimer } from '@/composables/useTimed.js';
 import ResponseTime from '@/Components/ResponseTime.vue';
+import { useCompactCards } from '@/composables/useCompactCards.js';
 
 
 // Settings > AI Assistant (super admin, saved for the company you are working in).
@@ -54,6 +55,10 @@ const SUBS = [
 ];
 const stored = typeof sessionStorage !== 'undefined' ? sessionStorage.getItem('ai:tab') : null;
 const sub = ref(SUBS.some((t) => t.key === stored) ? stored : 'general');
+// Cards fold only on phones; on desktop they stay open
+const { compact, shown } = useCompactCards();
+const co = reactive({});
+const tog = (k) => { if (compact.value) co[k] = !co[k]; };
 watch(sub, (v) => { try { sessionStorage.setItem('ai:tab', v); } catch { /* private mode */ } });
 
 // What is saved right now (no secrets). Save is only possible when the form differs from it, and "Discard" goes back to it.
@@ -209,9 +214,9 @@ onBeforeUnmount(() => clearInterval(timer));
             </button>
         </li>
     </ul>
-    <div class="ai-wrap">
-    <div v-show="sub === 'general'" class="gs-card open ai-card">
-        <div class="gs-head" style="cursor: default">
+    <div :class="['ai-wrap', { 'ai-fold': compact }]">
+    <div v-show="sub === 'general'" :class="['gs-card ai-card', { open: shown(co.general) }]">
+        <div class="gs-head" :style="{ cursor: compact ? 'pointer' : 'default' }" @click="tog('general')">
             <span class="gs-icon"><i class="bi bi-stars"></i></span>
             <h5>AI assistant</h5>
             <span :class="['gs-pill', form.enabled ? 'ok' : 'muted']">{{ form.enabled ? 'On' : 'Off' }}</span>
@@ -242,8 +247,8 @@ onBeforeUnmount(() => clearInterval(timer));
         </div>
     </div>
 
-    <div v-show="sub === 'services'" class="gs-card open ai-card ai-full">
-        <div class="gs-head" style="cursor: default">
+    <div v-show="sub === 'services'" :class="['gs-card ai-card ai-full', { open: shown(co.services) }]">
+        <div class="gs-head" :style="{ cursor: compact ? 'pointer' : 'default' }" @click="tog('services')">
             <span class="gs-icon"><i class="bi bi-diagram-3"></i></span>
             <h5>Services</h5>
             <span class="gs-pill muted">{{ form.services.length }}</span>
@@ -311,8 +316,8 @@ onBeforeUnmount(() => clearInterval(timer));
     </div>
 
     <!-- Its own block, top right next to the AI assistant block (below it on phones); same form and Save button -->
-    <aside v-show="sub === 'general'" class="gs-card open ai-lang-card" aria-label="Agent languages">
-        <div class="gs-head" style="cursor: default">
+    <aside v-show="sub === 'general'" :class="['gs-card ai-lang-card', { open: shown(co.lang) }]" aria-label="Agent languages">
+        <div class="gs-head" :style="{ cursor: compact ? 'pointer' : 'default' }" @click="tog('lang')">
             <span class="gs-icon"><i class="bi bi-translate"></i></span>
             <h5>Agent languages</h5>
             <span class="gs-pill muted">{{ enabledLangs.length }} on</span>
@@ -358,6 +363,8 @@ onBeforeUnmount(() => clearInterval(timer));
 </template>
 
 <style scoped>
+/* Desktop: cards are always open, so hide the fold arrow */
+.ai-wrap:not(.ai-fold) .gs-head::after { display: none; }
 /* Sub-tabs (same look as Notifications) and two equal blocks side by side; one column on phones and tablets */
 .ai-root { width: 100%; }
 .np-tabs { display: inline-flex; flex-wrap: wrap; gap: 2px; list-style: none; padding: 3px; margin: 0 0 14px; border-radius: 10px; background: rgba(128, 128, 128, .1); }

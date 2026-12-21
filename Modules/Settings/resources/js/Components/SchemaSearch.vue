@@ -138,19 +138,19 @@ const inputType = (c) => (c.kind === 'date' ? 'date' : c.kind === 'datetime' ? '
 
         <template v-if="cols.length && open">
             <div class="ss-grid-wrap">
-                <table class="ss-grid">
+                <table class="ss-grid table-keep">
                     <thead><tr><th>Column</th><th>Type</th><th>Operator</th><th>Value</th></tr></thead>
                     <tbody>
                         <tr v-for="c in cols" :key="c.name" :class="{ locked: !c.searchable, active: isActive(c) }">
                             <td class="ss-name">{{ c.name }}</td>
                             <td><code class="ss-type">{{ c.type }}</code></td>
                             <template v-if="c.searchable">
-                                <td>
+                                <td class="ss-op" data-label="Operator">
                                     <select class="form-select form-select-sm" :value="f[c.name].op" @change="setOp(c, $event.target.value)">
                                         <option v-for="o in opsFor(c)" :key="o" :value="o">{{ o }}</option>
                                     </select>
                                 </td>
-                                <td>
+                                <td class="ss-valtd" data-label="Value">
                                     <div v-if="noValue(f[c.name].op)" class="text-muted small">no value needed</div>
                                     <div v-else class="d-flex gap-2 flex-wrap">
                                         <select v-if="(c.kind === 'enum' || c.kind === 'bool') && !multi(f[c.name].op)" v-model="f[c.name].value" class="form-select form-select-sm ss-val">
@@ -208,4 +208,21 @@ const inputType = (c) => (c.kind === 'date' ? 'date' : c.kind === 'datetime' ? '
 .ss-val { min-width: 180px; max-width: 320px; flex: 1 1 180px; }
 .ss-sql { display: flex; align-items: center; gap: 8px; padding: 6px 10px; margin-bottom: 10px; border-radius: 10px; background: rgba(128, 128, 128, .1); font-size: .78rem; }
 .ss-sql code { flex: 1 1 auto; min-width: 0; overflow-x: auto; white-space: nowrap; color: inherit; }
+@media (max-width: 767.98px) {
+    .ss-pick-sel { flex: 1 1 100%; min-width: 0; }
+    /* Filter grid becomes one small card per column: name + type on top, operator and value full width below. */
+    .ss-grid-wrap { max-height: none; overflow: visible; border: 0; border-radius: 0; }
+    .ss-grid, .ss-grid tbody { display: block; width: 100%; }
+    .ss-grid thead { display: none; }
+    .ss-grid tbody tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 10px; align-items: center; margin-bottom: 8px; padding: 10px 12px; border: 1px solid var(--card-border); border-radius: 12px; background: var(--card-bg); }
+    .ss-grid tbody tr.active { border-color: #db2777; }
+    .ss-grid td, .ss-grid tbody tr:nth-child(even) td { display: block; padding: 0; border: 0; background: transparent !important; box-shadow: none !important; min-width: 0; }
+    .ss-grid td.ss-name { overflow-wrap: anywhere; white-space: normal; }
+    .ss-grid td:nth-child(3), .ss-grid td:nth-child(4) { width: auto; grid-column: 1 / -1; }
+    .ss-grid td.ss-op::before, .ss-grid td.ss-valtd::before { content: attr(data-label); display: block; margin-bottom: 2px; font-size: .62rem; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--text-muted); }
+    .ss-grid td[colspan] { grid-column: 1 / -1; }
+    .ss-val { min-width: 0; max-width: none; flex: 1 1 100%; width: 100%; }
+    .ss-actions .btn { flex: 1 1 auto; }
+    .ss-actions > span { flex: 1 1 100%; margin: 0 !important; }
+}
 </style>

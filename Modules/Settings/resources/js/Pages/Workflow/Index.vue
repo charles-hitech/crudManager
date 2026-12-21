@@ -46,7 +46,7 @@ function jobStatus(j) {
     return { text: 'Completed', cls: 'wf-success' };
 }
 
-// ---- Parents: one row per group (Erply pull, Shopify push, Custom, ...) ----
+// ---- Parents: one row per group (Maintenance, Custom, ...) ----
 const parents = computed(() => {
     const map = new Map();
     for (const j of props.jobs) {

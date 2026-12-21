@@ -5,6 +5,7 @@ import { computed, reactive, ref } from 'vue';
 const open = reactive({});
 const tog = (k, e) => { if (!e.target.closest('input, label, button, a, select, textarea')) open[k] = !open[k]; };
 import { router, useForm } from '@inertiajs/vue3';
+import { withMasterPin, pinHeaders } from '@/composables/useConfirm.js';
 import { startTimer } from '@/composables/useTimed.js';
 import ResponseTime from '@/Components/ResponseTime.vue';
 
@@ -65,14 +66,31 @@ const presets = {
 const applyPreset = (k) => Object.assign(form, presets[k]);
 
 function submit() {
-    form.transform((data) => ({ ...data, scope: scope.value })).post('/settings/email', { preserveScroll: true, onSuccess: () => (form.mail_password = '') });
+    withMasterPin({
+        title: scope.value === 'global' ? 'Save global default?' : 'Save for this company?',
+        message: 'Enter your master password to save the email settings.',
+        confirmText: 'Save',
+        tone: 'primary',
+    }, (pin) => new Promise((resolve) => {
+        form.transform((data) => ({ ...data, scope: scope.value })).post('/settings/email', {
+            preserveScroll: true, headers: pinHeaders(pin),
+            onSuccess: () => { form.mail_password = ''; resolve(null); },
+            onError: (e) => resolve(e.master_password ?? null),
+            onCancel: () => resolve(null),
+        });
+    }));
 }
 
 // In-page confirmation (replaces the browser's confirm box).
 const dlg = reactive({ show: false });
 function resetToGlobal() {
     dlg.show = false;
-    router.post('/settings/email/reset', {}, { preserveScroll: true });
+    withMasterPin({ title: 'Use global default?', message: 'Enter your master password to continue.', confirmText: 'Continue', tone: 'warning' }, (pin) => new Promise((resolve) => {
+        router.post('/settings/email/reset', {}, {
+            headers: pinHeaders(pin), preserveScroll: true,
+            onSuccess: () => resolve(null), onError: (e) => resolve(e.master_password ?? null), onCancel: () => resolve(null),
+        });
+    }));
 }
 
 // Live test: sends a real message with the values currently typed (no need to save first).
@@ -86,7 +104,7 @@ async function sendTest() {
     result.ms = null;
     const lap = startTimer();
     try {
-        const xsrf = decodeURIComponent((document.cookie.match(/(?:^|;\s*)XSRF-TOKEN=([^;]+)/) || [])[1] || '');
+        const xsrf = decodeURIComponent((document.cookie.match(/(?:^|;\s*)_xt=([^;]+)/) || [])[1] || '');
         const r = await fetch('/settings/email/test', {
             method: 'POST',
             headers: { Accept: 'application/json', 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest', 'X-XSRF-TOKEN': xsrf },

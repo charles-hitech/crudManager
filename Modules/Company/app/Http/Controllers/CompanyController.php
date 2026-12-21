@@ -25,7 +25,7 @@ use Modules\Settings\Models\AppSetting;
 class CompanyController extends Controller
 {
     /** Menus only the super admin gets; never offered for assignment. */
-    private const SUPER_ONLY = ['companies', 'system-monitor', 'security', 'database-manage', 'settings-data-studio', 'settings-socket', 'settings-push', 'settings-ai'];
+    private const SUPER_ONLY = ['companies', 'system-monitor', 'security', 'database-manage', 'settings-data-studio', 'settings-socket', 'settings-push', 'settings-ai', 'settings-batch', 'settings-conditions', 'login-security'];
 
     /** Accent keys, same as ACCENTS in resources/js/composables/useAppearance.js. */
     public const ACCENTS = ['blue', 'indigo', 'emerald', 'rose', 'amber', 'slate', 'sky', 'teal', 'lime', 'violet', 'fuchsia', 'pink', 'orange', 'brown'];
@@ -401,6 +401,11 @@ class CompanyController extends Controller
 
     private function validated(Request $request): array
     {
+        // A company can already hold super-admin-only (or since-deleted) menus that this screen never lists; the form sends
+        // them back with the rest. Drop them here instead of failing the whole save; sync() leaves those rows as they are.
+        $offered = MenuItem::whereNotIn('menu_key', self::SUPER_ONLY)->pluck('menu_key')->all();
+        $request->merge(['menu_keys' => array_values(array_intersect((array) $request->input('menu_keys', []), $offered))]);
+
         return $request->validate([
             'name' => ['required', 'string', 'max:150', Rule::unique('companies', 'name')->ignore($request->input('id'))],
             'is_active' => ['boolean'],
@@ -422,7 +427,8 @@ class CompanyController extends Controller
     private function sync(Company $company, array $data): void
     {
         DB::transaction(function () use ($company, $data) {
-            DB::table('company_menus')->where('company_id', $company->id)->delete();
+            // Only the menus this screen offers are replaced; the company's super-admin-only rows are kept.
+            DB::table('company_menus')->where('company_id', $company->id)->whereNotIn('menu_key', self::SUPER_ONLY)->delete();
             $rows = collect($data['menu_keys'] ?? [])->unique()->map(fn ($k) => ['company_id' => $company->id, 'menu_key' => $k])->all();
             if ($rows) {
                 DB::table('company_menus')->insert($rows);

@@ -29,7 +29,7 @@ class RestoreFreezeTest extends TestCase
 
     public function test_a_company_restore_pauses_only_that_company(): void
     {
-        DatabaseRestorer::freeze('tenant-7-erply_c7');
+        DatabaseRestorer::freeze('tenant-7-crud_c7');
         $c = new CurrentCompany;
         $this->assertTrue($c->isDown(7));
         $this->assertFalse($c->isDown(8));
@@ -38,7 +38,7 @@ class RestoreFreezeTest extends TestCase
 
     public function test_running_syncs_are_found_by_their_fresh_lock_files(): void
     {
-        $f = sys_get_temp_dir().'/erply_sync_zz_test_job.lock';
+        $f = sys_get_temp_dir().'/app_job_zz_test_job.lock';
         file_put_contents($f, '1');
         try {
             $this->assertContains('zz_test_job', DatabaseRestorer::runningSyncs());

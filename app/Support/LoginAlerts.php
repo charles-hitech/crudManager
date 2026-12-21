@@ -14,9 +14,6 @@ final class LoginAlerts
 {
     public const THROTTLE_SECONDS = 900;
 
-    /** An unknown-user attack gets an extra alert when one IP reaches these many attempts inside the window (the 15-min throttle would hide them). */
-    private const ESCALATE_AT = [3, 10, 25, 50];
-
     /**
      * The typed username, made safe to store: null when it is empty, has spaces, is long, or looks like a password (people type the
      * password into the username box); otherwise its first 2 characters and "***" (an email keeps its domain).
@@ -40,21 +37,6 @@ final class LoginAlerts
         return mb_substr($t, 0, 2).'***';
     }
 
-    /** Attempts from this IP by unknown users inside the window: [count, distinct masked names]. @return array{0: int, 1: int} */
-    private static function countUnknown(string $ip, ?string $masked): array
-    {
-        $key = 'push.loginfail.n.'.sha1($ip);
-        Cache::add($key, 0, self::THROTTLE_SECONDS);
-        $n = (int) Cache::increment($key);
-        $names = (array) Cache::get($key.'.names', []);
-        if ($masked !== null) {
-            $names[$masked] = true;
-            Cache::put($key.'.names', array_slice($names, 0, 50, true), self::THROTTLE_SECONDS);
-        }
-
-        return [$n, count($names)];
-    }
-
     /**
      * @param 'password'|'ip'|'2fa' $step
      * @param string|null $typed what was typed in the username box (only used, masked, when the user does not exist)
@@ -62,8 +44,6 @@ final class LoginAlerts
     public static function failed(string $ip, ?User $user, string $step, ?string $typed = null): void
     {
         $masked = (! $user && $step === 'password') ? self::maskTyped($typed) : null;
-        // History for Login Security (attempt number = this wrong attempt in the consecutive run; the throttle counts it right after).
-        LoginSecurityLog::record('failed', $ip, ['step' => $step, 'typed' => $user ? $user->username : $masked, 'user_id' => $user?->id, 'attempt_no' => LoginThrottle::consecutive($ip) + 1]);
         // Every wrong attempt goes to the activity log (the lockout caps how many one IP can make). The "ip" step is already
         // logged by the login controller as "Login refused". A typed name is stored only when it is a real user or a masked, username-like text.
         if ($step !== 'ip') {
@@ -74,25 +54,8 @@ final class LoginAlerts
             } catch (\Throwable) {
             }
         }
-        try {
-            $unknown = ! $user && $step !== 'ip';
-            [$n, $names] = $unknown ? self::countUnknown($ip, $masked) : [0, 0];
-            $escalate = $unknown && in_array($n, self::ESCALATE_AT, true);
-            if (! Cache::add('push.loginfail.'.sha1($ip), 1, self::THROTTLE_SECONDS) && ! $escalate) {
-                return;
-            }
-            $what = match ($step) {
-                'ip' => $user ? "Correct password for \"{$user->username}\" but from a blocked IP" : 'Sign-in from a blocked IP',
-                '2fa' => $user ? "Wrong two-factor code for \"{$user->username}\"" : 'Wrong two-factor code',
-                default => $user ? "Wrong password for \"{$user->username}\"" : 'Sign-in with an unknown user'.($masked ? " \"{$masked}\"" : ''),
-            };
-            if ($unknown && $n > 1) {
-                $what = "Unknown-user sign-in attempts: {$n} from this IP".($names > 1 ? " ({$names} different names)" : '');
-            }
-            $level = $unknown && $n >= 25 ? 'critical' : null; // a sustained attack is critical; the event's own level (high) covers the rest
-            PushNotifier::notify('login_failed', null, $unknown && $n > 1 ? 'Possible attack: unknown user' : 'Failed sign-in attempt', "{$what}. IP {$ip}.", '/logs?category=auth', $level);
-        } catch (\Throwable) {
-        }
+        // No push for a single wrong attempt. The CRITICAL alert goes out when the IP reaches the lock limit (see locked()),
+        // and again when it is permanently blacklisted (LoginBlocklist::strike).
     }
 
     /** A wrong master password (the PIN for risky actions). One alert per user per 15 minutes; the lock itself always alerts once. */
@@ -113,22 +76,12 @@ final class LoginAlerts
 
     public static function locked(string $ip, int $seconds): void
     {
-        LoginSecurityLog::record('locked', $ip, ['lock_seconds' => $seconds, 'attempt_no' => LoginThrottle::consecutive($ip)]);
+        LoginSecurityLog::record('locked', $ip, null, null, ['lock_seconds' => $seconds, 'strikes' => LoginPolicy::lockAfter(), 'actor' => 'system']);
         try {
             if (! Cache::add('push.loginlock.'.sha1($ip), 1, self::THROTTLE_SECONDS)) {
                 return;
             }
-            PushNotifier::notify('login_locked', null, 'Sign-in locked', "IP {$ip} was locked for {$seconds} seconds after ".LoginProtection::lockAfter().' wrong attempts.', '/settings/login-security', 'critical');
-        } catch (\Throwable) {
-        }
-    }
-
-    /** An IP was blocked permanently (403 on every page until an admin unblocks it in Login Security). Always alerts, critical. */
-    public static function blocked(string $ip, int $attempts): void
-    {
-        try {
-            PushNotifier::notify('login_blocked', null, 'IP blocked permanently', "IP {$ip} was blocked after {$attempts} consecutive unauthorized sign-in attempts. Unblock it in Login Security.", '/settings/login-security', 'critical');
-            app(\Modules\Core\Services\ActivityLogger::class)->warning("Login blocked: IP {$ip} blocked permanently after {$attempts} consecutive unauthorized attempts", 'auth');
+            PushNotifier::notify('login_locked', null, 'Critical: repeated unauthorized sign-in', "IP {$ip} made ".LoginPolicy::lockAfter()." consecutive unauthorized sign-in attempts and was locked for {$seconds} seconds.", '/logs?category=auth');
         } catch (\Throwable) {
         }
     }

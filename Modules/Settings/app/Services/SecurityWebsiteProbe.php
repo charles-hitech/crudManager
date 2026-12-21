@@ -107,7 +107,7 @@ final class SecurityWebsiteProbe
         // --- cookies
         foreach ((array) $home->toPsrResponse()->getHeader('Set-Cookie') as $c) {
             $name = trim(explode('=', $c, 2)[0]);
-            if ($name === '' || strcasecmp($name, 'XSRF-TOKEN') === 0) { // the XSRF cookie must be readable by the page script
+            if ($name === '' || strcasecmp($name, 'XSRF-TOKEN') === 0 || strcasecmp($name, \App\Http\Middleware\ValidateCsrfToken::COOKIE) === 0) { // the XSRF cookie must be readable by the page script
                 continue;
             }
             if ($https && ! preg_match('/;\s*secure\b/i', $c)) {

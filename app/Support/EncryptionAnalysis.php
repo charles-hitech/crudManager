@@ -34,7 +34,7 @@ final class EncryptionAnalysis
             ['label' => 'Stored format', 'value' => ColumnCrypt::PREFIX.'<payload>, one value per cell; the same text encrypts differently every time'],
             ['label' => 'Search index', 'value' => 'HMAC-SHA-256 of the normalised value (a one-way hash, key derived from APP_KEY); exact match only'],
             ['label' => 'Passwords', 'value' => strtoupper($hash).' hash (one way, cannot be decrypted)'],
-            ['label' => 'Credentials', 'value' => 'ERPLY password / proxy list, Shopify tokens, mail password and master PIN are always encrypted'],
+            ['label' => 'Credentials', 'value' => 'Mail password, API tokens and master PIN are always encrypted'],
         ];
 
         $registered = ColumnCrypt::registry();

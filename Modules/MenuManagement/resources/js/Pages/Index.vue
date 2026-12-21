@@ -311,7 +311,7 @@ const reset = () => {
             </div>
             <div v-show="isOpen(g)" class="card-body p-0">
                 <div v-if="!g.items.length" class="mm-empty">No items. Drag an item here or use its "Parent" dropdown.</div>
-                <table v-else class="table table-hover align-middle mb-0">
+                <table v-else class="table table-hover align-middle mb-0 table-keep mm-table">
                     <thead class="table-light">
                         <tr>
                             <th style="width: 36px;"></th>
@@ -342,10 +342,10 @@ const reset = () => {
                             @dragover="overItem($event, key)"
                             @drop.prevent.stop="dropOnItem(key, g.id)"
                         >
-                            <td class="text-center text-muted" title="Drag this row to reorder or move it to another parent">
+                            <td class="text-center text-muted mm-c-grip" title="Drag this row to reorder or move it to another parent">
                                 <i class="bi bi-grip-vertical fs-5"></i>
                             </td>
-                            <td>
+                            <td class="mm-c-label" data-label="Label & description">
                                 <input
                                     v-model="form.items[key].label"
                                     type="text"
@@ -365,18 +365,18 @@ const reset = () => {
                                 <span v-if="meta[key].is_custom" class="badge bg-primary-subtle text-primary-emphasis border mt-1" title="Created from a feature (e.g. Data Studio). Can be deleted here."><i class="bi bi-stars"></i> Custom</span>
                                 <small v-if="meta[key].requires_setting" class="text-muted d-block mt-1"><i class="bi bi-toggles"></i> Requires: <code>{{ meta[key].requires_setting }}</code></small>
                             </td>
-                            <td>
+                            <td class="mm-c-parent" data-label="Parent">
                                 <select class="form-select form-select-sm" :value="groupOf[key]" @change="(e) => { onParentChange(key, e.target.value); e.target.value = groupOf[key]; }">
                                     <option v-for="opt in groups" :key="opt.id" :value="opt.id">{{ opt.name || '(unnamed)' }}</option>
                                     <option :value="NEW_PARENT">＋ New parent…</option>
                                 </select>
                                 <div v-if="err(key, 'section')" class="text-danger small">{{ err(key, 'section') }}</div>
                             </td>
-                            <td>
+                            <td class="mm-c-icon" data-label="Icon">
                                 <IconPicker v-model="form.items[key].icon" :invalid="!!err(key, 'icon')" />
                                 <div v-if="err(key, 'icon')" class="text-danger small">{{ err(key, 'icon') }}</div>
                             </td>
-                            <td>
+                            <td class="mm-c-route" data-label="Route">
                                 <input
                                     v-model="form.items[key].route"
                                     type="text"
@@ -388,7 +388,7 @@ const reset = () => {
                                 <div v-if="err(key, 'route')" class="text-danger small">{{ err(key, 'route') }}</div>
                                 <div v-else-if="isDuplicate(key)" class="text-danger small">This route is already used by another item.</div>
                             </td>
-                            <td class="text-center">
+                            <td class="text-center mm-c-active" data-label="Active">
                                 <div class="form-check form-switch d-flex justify-content-center mb-0">
                                     <input
                                         v-model="form.items[key].is_active"
@@ -400,7 +400,7 @@ const reset = () => {
                                     />
                                 </div>
                             </td>
-                            <td class="text-center">
+                            <td class="text-center mm-c-del">
                                 <button v-if="meta[key].is_custom" type="button" class="btn btn-sm btn-outline-danger" title="Delete this custom menu" @click="removeCustom(key)"><i class="bi bi-trash"></i></button>
                             </td>
                         </tr>
@@ -428,6 +428,31 @@ const reset = () => {
 .mm-head { cursor: grab; user-select: none; background: transparent; padding: 0.9rem 1rem 0.9rem 1.4rem; }
 .mm-hint { margin: 4px 2px 28px; font-size: 0.82rem; color: var(--bs-secondary-color, #6c757d); }
 .mm-head:active { cursor: grabbing; }
+.mm-head .badge { white-space: nowrap; }
+/* Mobile: let the header wrap so the item/active badges are never clipped; name takes the free width. */
+@media (max-width: 767.98px) {
+    .mm-head { flex-wrap: wrap; row-gap: 0.4rem; padding: 0.75rem 0.75rem 0.75rem 1.1rem; }
+    /* Name gets most of the first line (full text visible); badges drop to the line below. */
+    .mm-head .parent-name { flex: 1 1 60%; min-width: 0; }
+    .mm-head .parent-name input { width: 100%; min-width: 0; max-width: 100%; font-size: 1rem; text-overflow: ellipsis; }
+    .mm-head > .badge:first-of-type, .mm-head > .small:first-of-type { margin-left: 2.4rem; }
+
+    /* Item rows: stacked card instead of a wide table (own layout, global card CSS is opted out via .table-keep). */
+    .mm-table, .mm-table > thead + tbody, .mm-table > tbody { display: block; width: 100%; }
+    .mm-table > thead { display: none; }
+    .mm-table > tbody > tr.mm-row {
+        position: relative; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px 12px;
+        padding: 12px 12px 12px 14px; border-bottom: 1px solid rgba(127, 127, 127, 0.2);
+    }
+    .mm-table > tbody > tr.mm-row > td { display: block; min-width: 0; width: auto; padding: 0; border: 0; background: transparent; box-shadow: none; text-align: left; }
+    .mm-table td[data-label]::before { content: attr(data-label); display: block; margin-bottom: 3px; font-size: 0.65rem; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--bs-secondary-color, #6c757d); }
+    .mm-table .mm-c-grip { position: absolute; top: 8px; right: 8px; z-index: 1; }
+    .mm-table .mm-c-label, .mm-table .mm-c-parent, .mm-table .mm-c-route, .mm-table .mm-c-del { grid-column: 1 / -1; }
+    .mm-table .mm-c-label { padding-right: 28px; }
+    .mm-table .mm-c-active { display: flex; flex-direction: column; align-items: flex-start; }
+    .mm-table .mm-c-del:empty, .mm-table .mm-c-del:not(:has(button)) { display: none; }
+    .mm-table .form-control, .mm-table .form-select { width: 100%; max-width: 100%; }
+}
 .mm-row { cursor: grab; }
 .mm-row:active { cursor: grabbing; }
 .mm-row:hover > td { background: rgba(127, 127, 127, 0.06); }

@@ -21,18 +21,18 @@
     <script>
         (function () {
             var t = null;
-            try { t = localStorage.getItem('erply-theme'); } catch (e) {}
+            try { t = localStorage.getItem('crud-theme'); } catch (e) {}
             if (!t) t = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
             var d = document.documentElement, l = 'top';
-            try { l = localStorage.getItem('erply-layout') || l; } catch (e) {}
+            try { l = localStorage.getItem('crud-layout') || l; } catch (e) {}
             d.setAttribute('data-bs-theme', t);
             d.setAttribute('data-layout', l);
             d.setAttribute('data-accent', @json($accentKey));
         })();
     </script>
     <link rel="icon" type="image/png" sizes="64x64" href="{{ $brandLogo }}">
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" rel="stylesheet">
+    <link href="{{ asset('assets/vendor/ui/ui.css') }}?v=1" rel="stylesheet">
+    <link href="{{ asset('assets/vendor/ui/icons.css') }}?v=1" rel="stylesheet">
     <link href="{{ asset('assets/css/app.css') }}" rel="stylesheet">
     <link href="{{ asset('assets/css/theme.css') }}" rel="stylesheet">
     <style>

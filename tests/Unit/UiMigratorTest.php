@@ -79,13 +79,13 @@ class UiMigratorTest extends TestCase
         $src = <<<'PHP'
         return new class extends Migration {
             public function up(): void {
-                Schema::table('erply_brands', function (Blueprint $t) {
+                Schema::table('brands', function (Blueprint $t) {
                     $t->string('note')->nullable();
-                    $t->index('erply_brand_name');
+                    $t->index('brand_name');
                 });
             }
             public function down(): void {
-                Schema::table('erply_brands', fn ($t) => $t->dropColumn('note'));
+                Schema::table('brands', fn ($t) => $t->dropColumn('note'));
             }
         };
         PHP;

@@ -3,7 +3,7 @@
 //
 // Usage:
 //   <table data-coltoggle="orders"> ... </table>
-//   <ColumnToggle id="orders" :columns="['ERPLY ID', 'Order #', ...]" />
+//   <ColumnToggle id="orders" :columns="['ID', 'Order #', ...]" />
 //
 // `columns` lists every <th> in DOM order (1st entry = 1st column). Use
 // { label, locked: true } for a column that must always stay visible (e.g. a checkbox column).
@@ -16,7 +16,7 @@ const props = defineProps({
     columns: { type: Array, required: true },
 });
 
-const KEY = 'erply-cols-' + props.id;
+const KEY = 'crud-cols-' + props.id;
 const cols = computed(() => props.columns.map((c, i) => (typeof c === 'string' ? { label: c } : c)).map((c, i) => ({ ...c, index: i + 1 })));
 const toggleable = computed(() => cols.value.filter((c) => !c.locked && c.label));
 

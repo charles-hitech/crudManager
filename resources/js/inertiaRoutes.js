@@ -8,6 +8,22 @@
 export const INERTIA_ROUTES = [
     '/',
     '/analytics',
+    '/orders',
+    '/invoices',
+    '/purchase-invoices',
+    '/purchase-orders',
+    '/payment-sync',
+    '/inventory',
+    '/products',
+    '/product-mapping',
+    '/product-stock',
+    '/supplier-mapping',
+    '/customer-mapping',
+    '/brands',
+    '/color-size-products',
+    '/warehouses',
+    '/sync-history',
+    '/sync-records',
     '/logs',
     '/mode',
     '/settings',
@@ -22,6 +38,7 @@ export const INERTIA_ROUTES = [
 
 /** Everything below these prefixes is an Inertia page (lists, detail pages, tabs). */
 export const INERTIA_PREFIXES = [
+    '/sync-records/',
     '/users/',
     '/roles/',
     '/settings/',

@@ -34,7 +34,7 @@ function clear() {
 }
 
 const groupLabel = computed(() => Object.fromEntries(props.groups.map((g) => [g.key, g.label])));
-const labelOf = (e) => groupLabel.value[({ cron_failed: 'jobs', sync_result: 'jobs', shopify_version: 'jobs', system: 'system', backup: 'system', api_failed: 'system', queue_failed: 'system', login_locked: 'security', login_blocked: 'security', login_failed: 'security', pin_failed: 'security', security_scan: 'security', db_changes: 'database', db_error: 'database', user_changes: 'access' })[e] ?? 'other'];
+const labelOf = (e) => groupLabel.value[({ cron_failed: 'jobs', system: 'system', backup: 'system', api_failed: 'system', queue_failed: 'system', login_locked: 'security', ip_blocked: 'security', login_failed: 'security', pin_failed: 'security', security_scan: 'security', db_changes: 'database', db_error: 'database', user_changes: 'access' })[e] ?? 'other'];
 
 // Day headings: Today / Yesterday / date.
 const days = computed(() => {

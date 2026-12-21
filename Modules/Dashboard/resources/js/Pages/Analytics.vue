@@ -7,25 +7,23 @@ import { router } from '@inertiajs/vue3';
 
 const props = defineProps({
     filters: { type: Object, required: true }, // { module, range, from, to, label }
-    modules: { type: Object, required: true }, // { all, erply, shopify } counts for the range
+    modules: { type: Object, required: true }, // { activity } counts for the range
     overall: Object,
     previous: Object,
-    flows: { type: Array, default: () => [] },
-    entities: { type: Array, default: () => [] },
+    categories: { type: Array, default: () => [] },
     trend: { type: Object, default: () => ({ hourly: true, points: [], busiest: null, average: 0 }) },
     topErrors: { type: Array, default: () => [] },
     recentFailures: { type: Array, default: () => [] },
     data: { type: Object, default: null }, // module=data: { screens, screen, filters, report }
     dataCount: { type: Number, default: 0 },
-    lastSyncAt: { type: String, default: null },
+    lastActivityAt: { type: String, default: null },
     generatedAt: { type: String, default: '' },
 });
 
 const TABS = [
-    { key: 'all', label: 'All modules', icon: 'bi-grid' },
+    { key: 'activity', label: 'Activity log', icon: 'bi-journal-text' },
     { key: 'data', label: 'Data screens', icon: 'bi-table' },
 ];
-
 function go(change) {
     const next = { module: props.filters.module, range: props.filters.range, ...change };
     if (next.range === 'custom') {
@@ -85,11 +83,11 @@ const query = computed(() => {
 });
 
 const pct = (n, total) => (total ? Math.round((n / total) * 100) : 0);
-const rateOf = (c) => pct(c?.success ?? 0, c?.total ?? 0);
+const okRate = (c) => pct((c?.total ?? 0) - (c?.error ?? 0), c?.total ?? 0);
+const errRate = (c) => pct(c?.error ?? 0, c?.total ?? 0);
 const label = (s) => String(s ?? '').replace(/_/g, ' ');
-const rate = computed(() => rateOf(props.overall));
 
-// "▲ 12%" against the previous window of the same length. For failures, up is bad.
+// "▲ 12%" against the previous window of the same length. For errors, up is bad.
 function delta(key, badWhenUp = false) {
     const cur = props.overall[key];
     const prev = props.previous[key];
@@ -102,41 +100,39 @@ function delta(key, badWhenUp = false) {
 }
 
 const tiles = computed(() => [
-    { l: 'Total syncs', v: props.overall.total, d: delta('total'), c: '' },
-    { l: 'Success', v: props.overall.success, d: delta('success'), c: 'text-success' },
-    { l: 'Failed', v: props.overall.failed, d: delta('failed', true), c: props.overall.failed ? 'text-danger' : '' },
-    { l: 'Pending', v: props.overall.pending, d: null, c: '' },
-    { l: 'Retried', v: props.overall.retried, d: null, c: props.overall.retried ? 'text-warning' : '' },
-    { l: 'Success rate', v: rate.value + '%', d: props.previous.total ? { text: `was ${rateOf(props.previous)}%`, cls: 'text-muted' } : null, c: props.overall.total ? (rate.value >= 90 ? 'text-success' : 'text-warning') : '' },
+    { l: 'Total entries', v: props.overall.total, d: delta('total'), c: '' },
+    { l: 'Info', v: props.overall.info, d: delta('info'), c: 'text-success' },
+    { l: 'Warnings', v: props.overall.warning, d: delta('warning', true), c: props.overall.warning ? 'text-warning' : '' },
+    { l: 'Errors', v: props.overall.error, d: delta('error', true), c: props.overall.error ? 'text-danger' : '' },
+    { l: 'Error rate', v: errRate(props.overall) + '%', d: props.previous.total ? { text: `was ${errRate(props.previous)}%`, cls: 'text-muted' } : null, c: props.overall.total ? (errRate(props.overall) <= 10 ? 'text-success' : 'text-warning') : '' },
 ]);
 
 const statusBar = computed(() => [
-    { k: 'success', l: 'Success', n: props.overall.success, cls: 'bg-success' },
-    { k: 'failed', l: 'Failed', n: props.overall.failed, cls: 'bg-danger' },
-    { k: 'pending', l: 'Pending', n: props.overall.pending, cls: 'bg-warning' },
-    { k: 'skipped', l: 'Skipped', n: props.overall.skipped, cls: 'bg-secondary' },
+    { k: 'info', l: 'Info', n: props.overall.info, cls: 'bg-success' },
+    { k: 'warning', l: 'Warnings', n: props.overall.warning, cls: 'bg-warning' },
+    { k: 'error', l: 'Errors', n: props.overall.error, cls: 'bg-danger' },
 ]);
-
 const points = computed(() => props.trend.points ?? []);
-const maxBar = computed(() => Math.max(1, ...points.value.map((d) => d.success + d.failed)));
-const every = computed(() => Math.max(1, Math.ceil(points.value.length / 14)));
+const maxBar = computed(() => Math.max(1, ...points.value.map((d) => d.info + d.warning + d.error)));
+const narrow = typeof window !== "undefined" && window.innerWidth < 576; // phones: fewer hour labels so they do not overlap
+const every = computed(() => Math.max(1, Math.ceil(points.value.length / (narrow ? 5 : 14))));
 
-const openEntity = ref(null);
-const failuresOf = (entity) => props.recentFailures.filter((f) => f.entity === entity);
-const toggleEntity = (e) => (openEntity.value = openEntity.value === e ? null : e);
+const openCategory = ref(null);
+const failuresOf = (category) => props.recentFailures.filter((f) => f.category === category);
+const toggleCategory = (c) => (openCategory.value = openCategory.value === c ? null : c);
 </script>
 
 <template>
     <PageTitle />
 
-    <!-- Module tabs: each shows its own totals for the selected time range -->
+    <!-- Tabs: each shows its own totals for the selected time range -->
     <div class="card mb-3">
         <div class="card-body py-2 d-flex flex-wrap align-items-center justify-content-between gap-2">
-            <div class="module-tabs" role="tablist" aria-label="Module">
+            <div class="module-tabs" role="tablist" aria-label="Report">
                 <button v-for="t in TABS" :key="t.key" type="button" role="tab" :aria-selected="filters.module === t.key" :class="['module-tab', { active: filters.module === t.key }]" @click="go({ module: t.key })">
                     <i :class="['bi', t.icon]"></i>
                     <span class="module-tab-name">{{ t.label }}</span>
-                    <span class="module-tab-meta">{{ t.key === 'data' ? dataCount + ' screen' + (dataCount === 1 ? '' : 's') : modules[t.key].total + ' syncs · ' + rateOf(modules[t.key]) + '%' }}</span>
+                    <span class="module-tab-meta">{{ t.key === 'data' ? dataCount + ' screen' + (dataCount === 1 ? '' : 's') : modules[t.key].total + ' entries · ' + modules[t.key].error + ' errors' }}</span>
                 </button>
             </div>
             <div class="d-flex flex-wrap align-items-center gap-2">
@@ -146,13 +142,13 @@ const toggleEntity = (e) => (openEntity.value = openEntity.value === e ? null : 
         </div>
         <div class="an-info">
             <span class="an-info-main"><i class="bi bi-funnel"></i>Showing <strong>{{ TABS.find((t) => t.key === filters.module).label }}</strong><span class="an-dot">·</span>{{ filters.label }}</span>
-            <span class="an-info-side"><span v-if="lastSyncAt"><i class="bi bi-arrow-repeat"></i>last sync {{ lastSyncAt }}</span><span v-if="generatedAt"><i class="bi bi-clock"></i>updated {{ generatedAt }}</span></span>
+            <span class="an-info-side"><span v-if="lastActivityAt"><i class="bi bi-arrow-repeat"></i>last entry {{ lastActivityAt }}</span><span v-if="generatedAt"><i class="bi bi-clock"></i>updated {{ generatedAt }}</span></span>
         </div>
     </div>
 
     <template v-if="filters.module !== 'data'">
-    <div class="row g-3 mb-3">
-        <div v-for="t in tiles" :key="t.l" class="col-6 col-md-4 col-xl-2">
+    <div class="row g-2 g-md-3 mb-3 an-tiles">
+        <div v-for="t in tiles" :key="t.l" class="col-6 col-md-4 col-xl">
             <div class="card h-100"><div class="card-body py-3">
                 <div class="text-muted small">{{ t.l }}</div>
                 <div :class="['fs-3 fw-semibold lh-sm', t.c]">{{ t.v }}</div>
@@ -164,7 +160,7 @@ const toggleEntity = (e) => (openEntity.value = openEntity.value === e ? null : 
     <!-- Status split -->
     <div class="card mb-3">
         <div class="card-body py-3">
-            <div class="d-flex justify-content-between small text-muted mb-1"><span>Status breakdown</span><span>{{ overall.total }} syncs</span></div>
+            <div class="d-flex justify-content-between small text-muted mb-1"><span>Level breakdown</span><span>{{ overall.total }} entries</span></div>
             <div class="progress" style="height: 14px">
                 <div v-for="s in statusBar" :key="s.k" :class="['progress-bar', s.cls]" :style="{ width: pct(s.n, overall.total) + '%' }" :title="`${s.l}: ${s.n}`"></div>
             </div>
@@ -177,33 +173,34 @@ const toggleEntity = (e) => (openEntity.value = openEntity.value === e ? null : 
     <div class="row g-3 mb-3">
         <div class="col-lg-7">
             <div class="card h-100">
-                <div class="card-header py-2 d-flex justify-content-between"><span>Sync runs {{ trend.hourly ? 'per hour' : 'per day' }}</span>
+                <div class="card-header py-2 d-flex flex-wrap justify-content-between gap-1 an-trend-head"><span>Entries {{ trend.hourly ? 'per hour' : 'per day' }}</span>
                     <span class="small text-muted">avg {{ trend.average }} / {{ trend.hourly ? 'hour' : 'day' }}<span v-if="trend.busiest"> · busiest {{ trend.busiest.title }} ({{ trend.busiest.total }})</span></span></div>
                 <div class="card-body">
                     <div class="d-flex align-items-end gap-1" style="height: 160px">
-                        <div v-for="(d, i) in points" :key="i" class="flex-fill d-flex flex-column justify-content-end" style="height: 100%; min-width: 2px" :title="`${d.title}: ${d.success} success, ${d.failed} failed`">
-                            <div class="bg-danger" :style="{ height: (d.failed / maxBar) * 140 + 'px' }"></div>
-                            <div class="bg-success" :style="{ height: (d.success / maxBar) * 140 + 'px' }"></div>
+                        <div v-for="(d, i) in points" :key="i" class="flex-fill d-flex flex-column justify-content-end" style="height: 100%; min-width: 2px" :title="`${d.title}: ${d.info} info, ${d.warning} warnings, ${d.error} errors`">
+                            <div class="bg-danger" :style="{ height: (d.error / maxBar) * 140 + 'px' }"></div>
+                            <div class="bg-warning" :style="{ height: (d.warning / maxBar) * 140 + 'px' }"></div>
+                            <div class="bg-success" :style="{ height: (d.info / maxBar) * 140 + 'px' }"></div>
                         </div>
                     </div>
                     <div class="d-flex gap-1 mt-1">
                         <div v-for="(d, i) in points" :key="i" class="flex-fill text-center text-muted" style="font-size: 0.65rem; min-width: 2px; overflow: visible; white-space: nowrap">{{ i % every === 0 ? d.label : '' }}</div>
                     </div>
-                    <div class="small mt-2"><span class="text-success">■</span> Success &nbsp; <span class="text-danger">■</span> Failed</div>
+                    <div class="small mt-2"><span class="text-success">■</span> Info &nbsp; <span class="text-warning">■</span> Warnings &nbsp; <span class="text-danger">■</span> Errors</div>
                 </div>
             </div>
         </div>
         <div class="col-lg-5">
             <div class="card h-100">
-                <div class="card-header py-2">By flow</div>
+                <div class="card-header py-2">Top categories</div>
                 <div class="card-body p-0 table-responsive">
-                    <table class="table table-sm mb-0 align-middle">
-                        <thead><tr><th>Flow</th><th class="text-end">Total</th><th class="text-end">Failed</th><th class="text-end">Rate</th></tr></thead>
+                    <table class="table table-sm mb-0 align-middle table-keep">
+                        <thead><tr><th>Category</th><th class="text-end">Total</th><th class="text-end">Errors</th><th class="text-end">Error rate</th></tr></thead>
                         <tbody>
-                            <tr v-if="!flows.length"><td colspan="4" class="text-center text-muted py-3">No sync activity in this period.</td></tr>
-                            <tr v-for="f in flows" :key="f.direction">
-                                <td>{{ f.name }}</td><td class="text-end">{{ f.total }}</td>
-                                <td class="text-end" :class="{ 'text-danger': f.failed }">{{ f.failed }}</td><td class="text-end">{{ rateOf(f) }}%</td>
+                            <tr v-if="!categories.length"><td colspan="4" class="text-center text-muted py-3">No activity in this period.</td></tr>
+                            <tr v-for="c in categories.slice(0, 8)" :key="c.category">
+                                <td class="text-capitalize">{{ label(c.category) || '—' }}</td><td class="text-end">{{ c.total }}</td>
+                                <td class="text-end" :class="{ 'text-danger': c.error }">{{ c.error }}</td><td class="text-end">{{ errRate(c) }}%</td>
                             </tr>
                         </tbody>
                     </table>
@@ -211,29 +208,28 @@ const toggleEntity = (e) => (openEntity.value = openEntity.value === e ? null : 
             </div>
         </div>
     </div>
-
     <div class="card mb-3">
-        <div class="card-header py-2">By entity <small class="text-muted">· click a row to see its latest failures</small></div>
+        <div class="card-header py-2">By category <small class="text-muted">· click a row to see its latest errors</small></div>
         <div class="card-body p-0 table-responsive">
-            <table class="table table-sm mb-0 align-middle">
-                <thead><tr><th>Entity</th><th class="text-end">Total</th><th class="text-end">Success</th><th class="text-end">Failed</th><th class="text-end">Pending</th><th class="text-end">Retried</th><th style="width: 160px">Success rate</th><th>Last sync</th></tr></thead>
+            <table class="table table-sm mb-0 align-middle an-ent">
+                <thead><tr><th>Category</th><th class="text-end">Total</th><th class="text-end">Info</th><th class="text-end">Warnings</th><th class="text-end">Errors</th><th class="text-end">Error rate</th><th style="width: 160px">Healthy</th><th>Last entry</th></tr></thead>
                 <tbody>
-                    <tr v-if="!entities.length"><td colspan="8" class="text-center text-muted py-3">No sync activity in this period.</td></tr>
-                    <template v-for="e in entities" :key="e.entity">
-                        <tr :class="{ 'table-active': openEntity === e.entity }" style="cursor: pointer" @click="toggleEntity(e.entity)">
-                            <td class="text-capitalize"><i :class="['bi me-1', openEntity === e.entity ? 'bi-chevron-down' : 'bi-chevron-right']"></i>{{ label(e.entity) }}</td>
+                    <tr v-if="!categories.length"><td colspan="8" class="text-center text-muted py-3">No activity in this period.</td></tr>
+                    <template v-for="e in categories" :key="e.category">
+                        <tr :class="['an-row', { 'table-active': openCategory === e.category }]" style="cursor: pointer" @click="toggleCategory(e.category)">
+                            <td class="text-capitalize"><i :class="['bi me-1', openCategory === e.category ? 'bi-chevron-down' : 'bi-chevron-right']"></i>{{ label(e.category) || '—' }}</td>
                             <td class="text-end">{{ e.total }}</td>
-                            <td class="text-end text-success">{{ e.success }}</td>
-                            <td class="text-end" :class="{ 'text-danger': e.failed }">{{ e.failed }}</td>
-                            <td class="text-end">{{ e.pending }}</td>
-                            <td class="text-end">{{ e.retried }}</td>
-                            <td><div class="d-flex align-items-center gap-2"><div class="progress flex-fill" style="height: 6px"><div class="progress-bar bg-success" :style="{ width: rateOf(e) + '%' }"></div></div><small>{{ rateOf(e) }}%</small></div></td>
+                            <td class="text-end text-success">{{ e.info }}</td>
+                            <td class="text-end">{{ e.warning }}</td>
+                            <td class="text-end" :class="{ 'text-danger': e.error }">{{ e.error }}</td>
+                            <td class="text-end">{{ errRate(e) }}%</td>
+                            <td><div class="d-flex align-items-center gap-2"><div class="progress flex-fill" style="height: 6px"><div class="progress-bar bg-success" :style="{ width: okRate(e) + '%' }"></div></div><small>{{ okRate(e) }}%</small></div></td>
                             <td class="text-muted small">{{ e.last_at }}</td>
                         </tr>
-                        <tr v-if="openEntity === e.entity">
+                        <tr v-if="openCategory === e.category">
                             <td colspan="8" class="bg-body-tertiary small">
-                                <div v-if="!failuresOf(e.entity).length" class="text-muted">No recent failures for this entity.</div>
-                                <div v-for="f in failuresOf(e.entity)" :key="f.id" class="py-1"><span class="text-muted">{{ f.at }}</span> · {{ f.entity_id || '—' }} · <span class="text-danger">{{ f.message || 'no message' }}</span></div>
+                                <div v-if="!failuresOf(e.category).length" class="text-muted">No recent errors in this category.</div>
+                                <div v-for="f in failuresOf(e.category)" :key="f.id" class="py-1"><span class="text-muted">{{ f.at }}</span> · <span class="text-danger">{{ f.message || 'no message' }}</span></div>
                             </td>
                         </tr>
                     </template>
@@ -241,16 +237,15 @@ const toggleEntity = (e) => (openEntity.value = openEntity.value === e ? null : 
             </table>
         </div>
     </div>
-
     <div class="row g-3">
         <div class="col-lg-5">
             <div class="card h-100">
                 <div class="card-header py-2">Top errors</div>
                 <div class="card-body p-0">
-                    <p v-if="!topErrors.length" class="text-muted p-3 mb-0">No failed syncs in this period.</p>
+                    <p v-if="!topErrors.length" class="text-muted p-3 mb-0">No errors in this period.</p>
                     <ul v-else class="list-group list-group-flush">
                         <li v-for="(e, i) in topErrors" :key="i" class="list-group-item">
-                            <div class="d-flex justify-content-between"><strong class="text-capitalize">{{ label(e.entity) }}</strong><span class="badge bg-danger">{{ e.count }}</span></div>
+                            <div class="d-flex justify-content-between"><strong class="text-capitalize">{{ label(e.category) || '—' }}</strong><span class="badge bg-danger">{{ e.count }}</span></div>
                             <div class="small text-muted text-break">{{ e.message }}</div>
                         </li>
                     </ul>
@@ -261,16 +256,14 @@ const toggleEntity = (e) => (openEntity.value = openEntity.value === e ? null : 
             <div class="card h-100">
                 <div class="card-header py-2">Recent failures</div>
                 <div class="card-body p-0 table-responsive">
-                    <p v-if="!recentFailures.length" class="text-muted p-3 mb-0">No failed syncs in this period.</p>
-                    <table v-else class="table table-sm mb-0 align-middle">
-                        <thead><tr><th>Time</th><th>Entity</th><th>ID</th><th>Error</th><th class="text-end">Retries</th></tr></thead>
+                    <p v-if="!recentFailures.length" class="text-muted p-3 mb-0">No errors in this period.</p>
+                    <table v-else class="table table-sm mb-0 align-middle an-fail">
+                        <thead><tr><th>Time</th><th>Category</th><th>Error</th></tr></thead>
                         <tbody>
                             <tr v-for="f in recentFailures" :key="f.id">
                                 <td class="text-muted small text-nowrap">{{ f.at }}</td>
-                                <td class="text-capitalize">{{ label(f.entity) }}</td>
-                                <td class="small">{{ f.entity_id || '—' }}</td>
+                                <td class="text-capitalize">{{ label(f.category) || '—' }}</td>
                                 <td class="small text-break">{{ f.message || '—' }}</td>
-                                <td class="text-end">{{ f.retries }}</td>
                             </tr>
                         </tbody>
                     </table>
@@ -375,6 +368,73 @@ const toggleEntity = (e) => (openEntity.value = openEntity.value === e ? null : 
 .module-tabs.sm .module-tab { height: 30px; padding: 0 11px; font-size: .82rem; border-radius: 8px; }
 .module-tabs.sm .module-tab.active { background: var(--card-bg); color: rgb(var(--accent-rgb)); box-shadow: 0 1px 4px rgba(0, 0, 0, 0.16); }
 @media (max-width: 575.98px) { .module-tab-meta { display: none; } }
+/* Level 1 tabs: separate bordered tabs, dark readable text; the active one is filled with the accent colour */
+.module-tabs:not(.sm) { display: flex; gap: 8px; flex-wrap: wrap; padding: 0; border: 0; background: transparent; border-radius: 0; }
+.module-tabs:not(.sm) .module-tab { display: grid; grid-template-columns: auto 1fr; column-gap: 8px; align-items: center; height: auto; padding: 4px 14px 4px 8px; border: 1.5px solid var(--card-border); border-radius: 10px; background: var(--card-bg); color: var(--text-main); box-shadow: 0 1px 2px rgba(16, 24, 40, .05); font-size: .88rem; font-weight: 700; text-align: left; }
+.module-tabs:not(.sm) .module-tab > .bi { grid-row: 1 / 3; display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 8px; font-size: .95rem; background: rgba(var(--accent-rgb), .1); color: rgb(var(--accent-rgb)); }
+.module-tabs:not(.sm) .module-tab-name { grid-column: 2; line-height: 1.1; }
+.module-tabs:not(.sm) .module-tab-meta { grid-column: 2; padding: 0; background: none; border-radius: 0; font-size: .68rem; line-height: 1.1; font-weight: 600; color: var(--text-muted); }
+.module-tabs:not(.sm) .module-tab:hover { border-color: rgba(var(--accent-rgb), .55); background: rgba(var(--accent-rgb), .05); }
+.module-tabs:not(.sm) .module-tab.active { background: linear-gradient(135deg, var(--accent), var(--accent-2)); border-color: transparent; color: #fff; box-shadow: 0 4px 12px rgba(var(--accent-rgb), .35); }
+.module-tabs:not(.sm) .module-tab.active > .bi { background: rgba(255, 255, 255, .22); color: #fff; }
+.module-tabs:not(.sm) .module-tab.active .module-tab-meta { color: rgba(255, 255, 255, .9); background: none; }
+@media (max-width: 575.98px) {
+    /* phones: all four tabs visible at once, 2 x 2, small */
+    .module-tabs:not(.sm) { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; width: 100%; }
+    .module-tabs:not(.sm) .module-tab { min-width: 0; width: 100%; padding: 4px 8px 4px 6px; column-gap: 7px; border-radius: 9px; }
+    .module-tabs:not(.sm) .module-tab > .bi { width: 24px; height: 24px; font-size: .82rem; border-radius: 7px; }
+    .module-tabs:not(.sm) .module-tab-name { font-size: .8rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .module-tabs:not(.sm) .module-tab-meta { display: block; font-size: .62rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+}
+/* Desktop tabs: small but high-contrast (dark name, readable count, visible border, stronger icon) */
+@media (min-width: 576px) {
+    .module-tabs:not(.sm) .module-tab { border-color: rgba(100, 116, 139, .38); color: var(--text-main); }
+    .module-tabs:not(.sm) .module-tab-name { font-size: .92rem; font-weight: 800; color: var(--text-main); }
+    .module-tabs:not(.sm) .module-tab-meta { font-size: .7rem; font-weight: 600; color: var(--text-main); opacity: .72; }
+    .module-tabs:not(.sm) .module-tab > .bi { background: rgba(var(--accent-rgb), .16); }
+    .module-tabs:not(.sm) .module-tab:hover { border-color: rgb(var(--accent-rgb)); }
+    .module-tabs:not(.sm) .module-tab.active { border-color: transparent; }
+    .module-tabs:not(.sm) .module-tab.active .module-tab-name { color: #fff; }
+    .module-tabs:not(.sm) .module-tab.active .module-tab-meta { color: #fff; opacity: .95; }
+}
+/* Tabs without borders: soft grey fill instead, active tab keeps the accent fill */
+.module-tabs:not(.sm) .module-tab { border: 0 !important; box-shadow: none; background: rgba(100, 116, 139, .11); }
+.module-tabs:not(.sm) .module-tab:hover { background: rgba(var(--accent-rgb), .14); }
+.module-tabs:not(.sm) .module-tab.active { background: linear-gradient(135deg, var(--accent), var(--accent-2)); box-shadow: 0 3px 10px rgba(var(--accent-rgb), .3); }
+
+/* ---- Phones: compact analytics (3 small stat tiles per row, tidy chart header, entity / failure rows as small cards) ---- */
+@media (max-width: 767.98px) {
+    .an-tiles .card-body { padding: 8px 10px !important; }
+    .an-tiles .text-muted.small { font-size: .66rem; }
+    .an-tiles .fs-3 { font-size: 1.15rem !important; }
+    .an-tiles .small { font-size: .62rem; }
+    .an-trend-head { font-size: .9rem; }
+    .an-trend-head .small { font-size: .7rem; flex-basis: 100%; }
+    .page-content table.table-keep th, .page-content table.table-keep td { padding: .45rem .6rem; font-size: .84rem; }
+
+    .page-content table.an-ent:has(> thead):not(.table-keep):not(.modal *) > tbody > tr.an-row { display: grid !important; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px 8px; padding: 10px 12px; margin: 0; border: 0 !important; border-bottom: 1px solid var(--card-border, #e3eaf5) !important; border-radius: 0; box-shadow: none; background: transparent; }
+    .page-content table.an-ent:has(> thead):not(.table-keep):not(.modal *) > tbody > tr.an-row > td { display: flex !important; flex-direction: column; align-items: flex-start !important; justify-content: flex-start !important; gap: 1px; padding: 0 !important; border: 0 !important; text-align: left !important; min-width: 0; font-size: .86rem; }
+    .page-content table.an-ent:has(> thead):not(.table-keep):not(.modal *) > tbody > tr.an-row > td[data-label]::before { flex: none; max-width: none; font-size: .56rem; letter-spacing: .05em; }
+    .page-content table.an-ent:has(> thead):not(.table-keep):not(.modal *) > tbody > tr.an-row > td:nth-child(1) { grid-column: 1 / 4; font-size: .98rem; font-weight: 700; }
+    .page-content table.an-ent:has(> thead):not(.table-keep):not(.modal *) > tbody > tr.an-row > td:nth-child(1)::before { display: none !important; }
+    .page-content table.an-ent:has(> thead):not(.table-keep):not(.modal *) > tbody > tr.an-row > td:nth-child(8) { grid-column: 4 / 6; grid-row: 1; align-items: flex-end !important; text-align: right !important; }
+    .page-content table.an-ent:has(> thead):not(.table-keep):not(.modal *) > tbody > tr.an-row > td:nth-child(8)::before { display: none !important; }
+    .page-content table.an-ent:has(> thead):not(.table-keep):not(.modal *) > tbody > tr.an-row > td:nth-child(7) { grid-column: 1 / -1; grid-row: 3; }
+    .page-content table.an-ent:has(> thead):not(.table-keep):not(.modal *) > tbody > tr.an-row > td:nth-child(7)::before { display: none !important; }
+    .page-content table.an-ent:has(> thead):not(.table-keep):not(.modal *) > tbody > tr.an-row > td:nth-child(7) > div { width: 100%; }
+
+    /* By entity: name keeps its chevron on one line, date stays on one line, counts read as a labelled row */
+    .page-content table.an-ent:has(> thead):not(.table-keep):not(.modal *) > tbody > tr.an-row > td:nth-child(1) { flex-direction: row !important; align-items: center !important; gap: 6px; }
+    .page-content table.an-ent:has(> thead):not(.table-keep):not(.modal *) > tbody > tr.an-row > td:nth-child(8) { white-space: nowrap; font-size: .72rem !important; color: var(--text-muted); }
+    .page-content table.an-ent:has(> thead):not(.table-keep):not(.modal *) > tbody > tr.an-row > td:nth-child(n+2):nth-child(-n+6) { font-size: 1.05rem; font-weight: 700; padding-top: 6px !important; border-top: 1px dashed var(--card-border, #e3eaf5) !important; }
+    .page-content table.an-ent:has(> thead):not(.table-keep):not(.modal *) > tbody > tr.an-row > td:nth-child(n+2):nth-child(-n+6)::before { font-weight: 700; }
+    .page-content table.an-fail:has(> thead):not(.table-keep):not(.modal *) > tbody > tr { display: grid !important; grid-template-columns: 1fr auto; gap: 4px 10px; padding: 9px 12px; margin: 0; border: 0 !important; border-bottom: 1px solid var(--card-border, #e3eaf5) !important; border-radius: 0; box-shadow: none; background: transparent; }
+    .page-content table.an-fail:has(> thead):not(.table-keep):not(.modal *) > tbody > tr > td { display: block !important; padding: 0 !important; border: 0 !important; text-align: left !important; min-width: 0; }
+    .page-content table.an-fail:has(> thead):not(.table-keep):not(.modal *) > tbody > tr > td::before { display: none !important; }
+    .page-content table.an-fail:has(> thead):not(.table-keep):not(.modal *) > tbody > tr > td:nth-child(2) { grid-area: 1 / 1; font-weight: 700; }
+    .page-content table.an-fail:has(> thead):not(.table-keep):not(.modal *) > tbody > tr > td:nth-child(1) { grid-area: 1 / 2; text-align: right !important; font-size: .68rem; }
+    .page-content table.an-fail:has(> thead):not(.table-keep):not(.modal *) > tbody > tr > td:nth-child(3) { grid-area: 2 / 1 / 2 / 3; line-height: 1.3; }
+}
 
 /* Toolbar buttons share the date picker's 38px height. */
 .an-btn { display: inline-flex; align-items: center; gap: 7px; height: 38px; padding: 0 14px; border-radius: var(--radius, 10px); border: 1px solid var(--card-border); background: var(--card-bg); color: var(--text-main); font-weight: 600; font-size: .9rem; text-decoration: none; transition: border-color .15s, background .15s; }

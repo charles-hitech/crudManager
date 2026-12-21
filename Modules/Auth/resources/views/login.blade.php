@@ -3,9 +3,9 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Login &mdash; SyncCare</title>
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.0/font/bootstrap-icons.css" rel="stylesheet">
+    <title>Login &mdash; Crud Manager</title>
+    <link href="{{ asset('assets/vendor/ui/ui.css') }}?v=1" rel="stylesheet">
+    <link href="{{ asset('assets/vendor/ui/icons.css') }}?v=1" rel="stylesheet">
     <link href="{{ asset('assets/css/app.css') }}" rel="stylesheet">
     <style>
         body {
@@ -32,8 +32,8 @@
 <body>
     <div class="login-card card p-4 p-md-5">
         <div class="text-center mb-4">
-            <div class="login-logo text-dark mb-1">SyncCare</div>
-            <span class="brand-badge">Integration Suite</span>
+            <div class="login-logo text-dark mb-1">Crud Manager</div>
+            <span class="brand-badge">Admin</span>
             <p class="text-muted mt-3 mb-0" style="font-size:0.9rem;">Sign in to your account</p>
         </div>
 
@@ -70,6 +70,6 @@
         </p>
     </div>
 
-    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="{{ asset('assets/vendor/ui/ui.js') }}?v=1"></script>
 </body>
 </html>

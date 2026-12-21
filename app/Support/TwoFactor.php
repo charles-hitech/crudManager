@@ -3,10 +3,6 @@
 namespace App\Support;
 
 use App\Models\User;
-use BaconQrCode\Renderer\Image\SvgImageBackEnd;
-use BaconQrCode\Renderer\ImageRenderer;
-use BaconQrCode\Renderer\RendererStyle\RendererStyle;
-use BaconQrCode\Writer;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Str;
 
@@ -26,13 +22,13 @@ class TwoFactor
     /** The otpauth:// link authenticator apps read from the QR code. */
     public static function otpUrl(User $user, string $secret): string
     {
-        return Totp::url((string) config('app.name', 'App'), $user->email, $secret);
+        return Totp::otpUrl((string) config('app.name', 'App'), (string) ($user->email ?: $user->username), $secret);
     }
 
     /** QR code as an inline SVG image (data URI), so no image library is needed. */
     public static function qrDataUri(string $text): string
     {
-        $svg = (new Writer(new ImageRenderer(new RendererStyle(192, 1), new SvgImageBackEnd)))->writeString($text);
+        $svg = QrCode::svg($text, 192, 1);
 
         return 'data:image/svg+xml;base64,'.base64_encode($svg);
     }
@@ -46,9 +42,9 @@ class TwoFactor
         }
 
         $key = 'two_factor_last_step_'.$user->id;
-        // The last accepted time step (0 when none).
-        $step = Totp::verify($secret, $code, (int) Cache::get($key, 0), 1);
-        if ($step === null) {
+        // The last accepted time step (0 when none); a code at or before it is refused.
+        $step = Totp::verifyNewer($secret, $code, (int) Cache::get($key, 0), 1);
+        if ($step === false) {
             return false;
         }
         Cache::put($key, $step, now()->addMinutes(5));

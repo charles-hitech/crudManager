@@ -2,7 +2,7 @@
 import SmartLink from '@/Components/SmartLink.vue';
 import { ref, computed, reactive } from 'vue';
 import { Link, router, useForm, usePage } from '@inertiajs/vue3';
-import { confirmDialog } from '@/composables/useConfirm.js';
+import { confirmDialog, withMasterPin, pinHeaders } from '@/composables/useConfirm.js';
 import { startTimer } from '@/composables/useTimed.js';
 import ResponseTime from '@/Components/ResponseTime.vue';
 
@@ -12,7 +12,7 @@ const rtProps = usePage().props.realtime ?? {};
 const dashLive = computed(() => !!(rtProps.enabled && rtProps.channel));
 const monLive = computed(() => !!rtProps.monitorChannel);
 
-const props = defineProps({ general: Object, generalGlobal: Object, settings: Object, canWrite: Boolean });
+const props = defineProps({ general: Object, generalGlobal: Object, canWrite: Boolean });
 
 // Version and Developer Alerts exist only for super admins (the server does not even send them to others).
 const canGlobal = computed(() => !!props.general?.can_edit_global);
@@ -42,20 +42,16 @@ const form = useForm({
     db_tools_auto_lock_minutes: String(props.general?.db_tools_auto_lock_minutes ?? '10'),
     voice_agent_enabled: props.general?.voice_agent_enabled ?? true,
     data_protection_enabled: props.general?.data_protection_enabled ?? true,
+    allow_inspect: props.general?.allow_inspect ?? true,
+    remember_days: String(props.general?.remember_days ?? '30'),
     require_two_factor: !!props.general?.require_two_factor,
     allow_master_pin: props.general?.allow_master_pin ?? true,
     allow_two_factor: props.general?.allow_two_factor ?? true,
     allow_ip_restriction: props.general?.allow_ip_restriction ?? true,
     // Request limits per minute and IP (super admin): blank = built-in default.
     ...Object.fromEntries((props.general?.request_limits ?? []).map((l) => [l.key, String(l.value)])),
-    // Login protection (super admin, global): lock + critical alert after N wrong sign-ins, permanent IP block after M (0 = never).
-    login_lock_after: String(props.general?.login_protection?.lock_after ?? 5),
-    login_block_after: String(props.general?.login_protection?.block_after ?? 10),
-    login_block_private: !!props.general?.login_protection?.block_private,
 });
-const lpLockBad = computed(() => { const n = Number(form.login_lock_after); return !(Number.isInteger(n) && n >= 2 && n <= 50); });
-const lpBlockBad = computed(() => { const n = Number(form.login_block_after); return !(Number.isInteger(n) && n >= 0 && n <= 500 && (n === 0 || n > Number(form.login_lock_after))); });
-const lpErrors = computed(() => !!(form.errors?.login_lock_after || form.errors?.login_block_after));
+
 
 // The logo currently stored for the chosen scope (the company view shows the effective one, own or inherited).
 const shownLogo = computed(() => (scope.value === 'global' ? props.generalGlobal?.logo_url : props.general?.logo_url) ?? null);
@@ -76,7 +72,12 @@ const dlg = reactive({ show: false, groups: [], title: '' });
 function askReset(groups, title) { Object.assign(dlg, { show: true, groups, title }); }
 function doReset() {
     dlg.show = false;
-    router.post('/settings/general/reset', { groups: dlg.groups }, { preserveScroll: true });
+    withMasterPin({ title: 'Use global default?', message: 'Enter your master password to continue.', confirmText: 'Continue', tone: 'warning' }, (pin) => new Promise((resolve) => {
+        router.post('/settings/general/reset', { groups: dlg.groups }, {
+            headers: pinHeaders(pin), preserveScroll: true,
+            onSuccess: () => resolve(null), onError: (e) => resolve(e.master_password ?? null), onCancel: () => resolve(null),
+        });
+    }));
 }
 
 // ---- Developer alert emails: chips + test ----
@@ -112,7 +113,7 @@ async function testAlert() {
     alertTest.value = { busy: true, ok: null, ms: null, message: '' };
     const lap = startTimer();
     try {
-        const xsrf = decodeURIComponent((document.cookie.match(/(?:^|;\s*)XSRF-TOKEN=([^;]+)/) || [])[1] || '');
+        const xsrf = decodeURIComponent((document.cookie.match(/(?:^|;\s*)_xt=([^;]+)/) || [])[1] || '');
         const r = await fetch('/settings/alert/test', {
             method: 'POST',
             headers: { Accept: 'application/json', 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest', 'X-XSRF-TOKEN': xsrf },
@@ -126,7 +127,7 @@ async function testAlert() {
 }
 
 // Cards start collapsed; clicking the header (not a control inside it) opens / closes the card.
-const open = reactive({ voice: true }); // the Voice Agent switch starts expanded so it is easy to find
+const open = reactive({}); // every card starts collapsed
 const tog = (k, e) => { if (!e.target.closest('input, label, button, a, select, textarea')) open[k] = !open[k]; };
 const logoInput = ref(null);
 const tenDetails = ref(false);
@@ -182,7 +183,20 @@ const limitChanged = (l) => String(form[l.key] ?? '').trim() !== '' && String(fo
 const limitBad = (l) => { const v = String(form[l.key] ?? '').trim(); return v !== '' && !(Number.isInteger(Number(v)) && Number(v) >= 1 && Number(v) <= 1000); };
 function resetAllLimits() { (props.general?.request_limits ?? []).forEach((l) => { form[l.key] = String(l.default); }); }
 function submit() {
-    form.transform((data) => ({ ...data, scope: scope.value })).post('/settings/general', { forceFormData: true, preserveScroll: true, onSuccess: () => { form.logo = null; preview.value = null; form.remove_logo = false; } });
+    // Saving settings needs the master password (checked again on the server).
+    withMasterPin({
+        title: scope.value === 'global' ? 'Save global default?' : 'Save for this company?',
+        message: 'Enter your master password to save these settings.',
+        confirmText: 'Save',
+        tone: 'primary',
+    }, (pin) => new Promise((resolve) => {
+        form.transform((data) => ({ ...data, scope: scope.value })).post('/settings/general', {
+            forceFormData: true, preserveScroll: true, headers: pinHeaders(pin),
+            onSuccess: () => { form.logo = null; preview.value = null; form.remove_logo = false; resolve(null); },
+            onError: (e) => resolve(e.master_password ?? null),
+            onCancel: () => resolve(null),
+        });
+    }));
 }
 </script>
 
@@ -334,13 +348,13 @@ function submit() {
                     <div class="gs-row">
                         <div>
                             <label class="fw-semibold" for="voice_agent_enabled">Show SyncCare Agent</label>
-                            <div class="small text-muted">English voice and text assistant in the footer (project overview, daily summary, analytics, company-wise report, which cron jobs are active or off, push and pull conditions, open menus by name). While it is on, the agent also watches system and security health by itself and sends an alert (bell, push, developer email) when it finds a problem nobody was told about. Turn it off to hide it for this company's users and stop these checks.</div>
+                            <div class="small text-muted">Voice and text assistant in the footer: summaries, analytics, cron and push status. While on, it also watches system and security health and sends an alert when something needs attention.</div>
                         </div>
                         <div class="form-check form-switch m-0">
                             <input id="voice_agent_enabled" v-model="form.voice_agent_enabled" class="form-check-input" type="checkbox" role="switch" :disabled="!canWrite" />
                         </div>
                     </div>
-                    <small class="text-muted d-block mt-2">Click Save to apply. It is saved for the company you are working in (see the company name at the top); to set it for any company, use Companies &rarr; Edit.</small>
+                    <small class="text-muted d-block mt-2">Click Save to apply. Saved for this company (use Companies &rarr; Edit for another).</small>
                 </div>
 
                 <!-- Data Protection monitoring on/off (global, super admin) -->
@@ -354,13 +368,51 @@ function submit() {
                     <div class="gs-row">
                         <div>
                             <label class="fw-semibold" for="data_protection_enabled">Warn me about unencrypted sensitive data</label>
-                            <div class="small text-muted">Scans the data tables for columns that look sensitive (email, phone, address, bank, card, tax id, birth date...) and shows a warning banner to system super admins while they are stored as plain text. Turn it off to stop the scan and the banner. Encrypted values stay readable either way, and the columns you chose on the <SmartLink href="/settings/data-protection">Data Protection page</SmartLink> stay encrypted.</div>
+                            <div class="small text-muted">Warns super admins when sensitive columns (email, phone, bank, card…) are stored as plain text. Turn off to stop the scan and the banner. See the <SmartLink href="/settings/data-protection">Data Protection page</SmartLink>.</div>
                         </div>
                         <div class="form-check form-switch m-0">
                             <input id="data_protection_enabled" v-model="form.data_protection_enabled" class="form-check-input" type="checkbox" role="switch" :disabled="!canWrite" />
                         </div>
                     </div>
-                    <small class="text-muted d-block mt-2">Click Save to apply. This is one setting for the whole server.</small>
+                    <small class="text-muted d-block mt-2">Click Save to apply. Applies to the whole server.</small>
+                </div>
+
+                <!-- Browser inspect / DevTools on/off (global, super admin) -->
+                <div v-if="canGlobal" :class="['gs-card', { open: open['inspect'] }]">
+                    <div class="gs-head" @click="tog('inspect', $event)">
+                        <span class="gs-icon"><i class="bi bi-bug"></i></span>
+                        <h5>Inspect &amp; DevTools</h5>
+                        <span :class="['gs-pill', form.allow_inspect ? 'muted' : 'ok']">{{ form.allow_inspect ? 'Inspect allowed' : 'Inspect blocked' }}</span>
+                        <span class="gs-pill muted">All companies</span>
+                    </div>
+                    <div class="gs-row">
+                        <div>
+                            <label class="fw-semibold" for="allow_inspect">Allow inspect, view source and DevTools</label>
+                            <div class="small text-muted">Off: right-click, F12, Ctrl+U and the browser DevTools are blocked for everyone (super admin too), and technology-detect extensions find less about the app. This only deters casual users: the page is still sent to the browser, so a technical user can get around it. Keep it on while you debug.</div>
+                        </div>
+                        <div class="form-check form-switch m-0">
+                            <input id="allow_inspect" v-model="form.allow_inspect" class="form-check-input" type="checkbox" role="switch" :disabled="!canWrite" />
+                        </div>
+                    </div>
+                    <small class="text-muted d-block mt-2">Click Save to apply. Applies to the whole server, including the login page.</small>
+                </div>
+
+                <!-- "Keep me signed in on this device": how many days (global, super admin) -->
+                <div v-if="canGlobal" :class="['gs-card', { open: open['remember'] }]">
+                    <div class="gs-head" @click="tog('remember', $event)">
+                        <span class="gs-icon"><i class="bi bi-person-check"></i></span>
+                        <h5>Stay signed in</h5>
+                        <span class="gs-pill muted">{{ form.remember_days || 30 }} days</span>
+                        <span class="gs-pill muted">All companies</span>
+                    </div>
+                    <div class="gs-row">
+                        <div>
+                            <label class="fw-semibold" for="remember_days">Days "Keep me signed in on this device" lasts</label>
+                            <div class="small text-muted">1 to 365 days (default 30). Shown on the login page. Only affects new sign-ins; devices already remembered keep their old expiry.</div>
+                        </div>
+                        <input id="remember_days" v-model="form.remember_days" class="form-control" style="max-width:110px" type="number" min="1" max="365" :disabled="!canWrite" />
+                    </div>
+                    <small class="text-muted d-block mt-2">Click Save to apply. Applies to the whole server, including the login page.</small>
                 </div>
 
                 <!-- User security rules (per company): which security options the user form offers -->
@@ -373,7 +425,7 @@ function submit() {
                     <div class="gs-row">
                         <div>
                             <label class="fw-semibold" for="allow_master_pin">Allow master password</label>
-                            <div class="small text-muted">Users can be given a 4 digit master password (asked for risky actions). Off: the option is hidden in Users and Profile; passwords already set keep working.</div>
+                            <div class="small text-muted">Users can set a 4 digit master password for risky actions. Off: hidden; saved ones keep working.</div>
                         </div>
                         <div class="form-check form-switch m-0">
                             <input id="allow_master_pin" v-model="form.allow_master_pin" class="form-check-input" type="checkbox" role="switch" :disabled="!canWrite" />
@@ -382,7 +434,7 @@ function submit() {
                     <div class="gs-row">
                         <div>
                             <label class="fw-semibold" for="allow_two_factor">Allow two-factor</label>
-                            <div class="small text-muted">Users can protect their sign-in with an authenticator app. Off: hidden (and never required); setups already done keep working.</div>
+                            <div class="small text-muted">Users can protect sign-in with an authenticator app. Off: hidden; saved ones keep working.</div>
                         </div>
                         <div class="form-check form-switch m-0">
                             <input id="allow_two_factor" v-model="form.allow_two_factor" class="form-check-input" type="checkbox" role="switch" :disabled="!canWrite" />
@@ -391,7 +443,7 @@ function submit() {
                     <div class="gs-row ps-4">
                         <div>
                             <label class="fw-semibold" for="require_two_factor">Require two-factor for all users</label>
-                            <div class="small text-muted">After signing in, a user without two-factor can only open their Profile until it is set up, and cannot turn it off later. Exempt a user in Users &gt; edit.</div>
+                            <div class="small text-muted">Users without two-factor can only open their Profile until it is set up. Exempt a user in Users &gt; edit.</div>
                         </div>
                         <div class="form-check form-switch m-0">
                             <input id="require_two_factor" v-model="form.require_two_factor" class="form-check-input" type="checkbox" role="switch" :disabled="!canWrite || !form.allow_two_factor" />
@@ -400,13 +452,13 @@ function submit() {
                     <div class="gs-row">
                         <div>
                             <label class="fw-semibold" for="allow_ip_restriction">Allow sign-in IP restriction</label>
-                            <div class="small text-muted">A super admin can limit the IPs a user may sign in from. Off: the field is hidden; lists already set are still enforced.</div>
+                            <div class="small text-muted">Limit the IPs a user may sign in from. Off: hidden; saved lists still apply.</div>
                         </div>
                         <div class="form-check form-switch m-0">
                             <input id="allow_ip_restriction" v-model="form.allow_ip_restriction" class="form-check-input" type="checkbox" role="switch" :disabled="!canWrite" />
                         </div>
                     </div>
-                    <small class="text-muted d-block mt-2">Click Save to apply. This is a per-company setting; the options show one by one in the Security box of the user form.</small>
+                    <small class="text-muted d-block mt-2">Click Save to apply. Per-company; shown in the user form Security box.</small>
                 </div>
 
                 <!-- Auto refresh: dashboard + system monitor -->
@@ -418,12 +470,12 @@ function submit() {
                         <span v-if="scope === 'company'" :class="['gs-pill', sources.dashboard === 'company' ? 'ok' : 'muted']">{{ sources.dashboard === 'company' ? "This company's own" : sources.dashboard === 'global' ? 'Global default' : 'Built-in default' }}</span>
                     </div>
 
-                    <div class="small text-muted mb-2"><i class="bi bi-info-circle me-1"></i>These timers are the <strong>fallback</strong>: a company whose socket is on gets instant updates and its timer pauses; when the socket is off for a company (<Link v-if="canGlobal" href="/settings/socket">Settings &rsaquo; Socket</Link><span v-else>Settings &rsaquo; Socket</span>) or the connection drops, the timer below applies.</div>
+                    <div class="small text-muted mb-2"><i class="bi bi-info-circle me-1"></i>Timers are a <strong>fallback</strong>: used only when the socket is off for a company (<Link v-if="canGlobal" href="/settings/socket">Settings &rsaquo; Socket</Link><span v-else>Settings &rsaquo; Socket</span>) or drops.</div>
                     <div class="gs-row">
                         <div>
                             <label class="fw-semibold" for="dashboard_auto_refresh">Dashboard</label>
-                            <div class="small text-muted">Counts, last sync times and recent activity update on their own.</div>
-                            <div v-if="dashLive" class="small text-success"><i class="bi bi-broadcast me-1"></i>Updating live over the socket, timer not used.</div>
+                            <div class="small text-muted">Counts, sync times and activity refresh on their own.</div>
+                            <div v-if="dashLive" class="small text-success"><i class="bi bi-broadcast me-1"></i>Live over the socket, timer not used.</div>
                         </div>
                         <div class="d-flex align-items-center gap-2">
                             <select id="dashboard_refresh_seconds" v-model="form.dashboard_refresh_seconds" class="form-select form-select-sm" style="width: 100px" :disabled="!canWrite || dashLive || !form.dashboard_auto_refresh" aria-label="Dashboard refresh interval">
@@ -441,8 +493,8 @@ function submit() {
                     <div v-if="canGlobal" class="gs-row gs-row-border">
                         <div>
                             <label class="fw-semibold" for="system_monitor_auto_refresh">System Monitor <span class="gs-pill muted ms-1">Global, super admin</span></label>
-                            <div class="small text-muted">CPU, memory, disk, cron status and database sizes update on their own.</div>
-                            <div v-if="monLive" class="small text-success"><i class="bi bi-broadcast me-1"></i>Updating live over the socket, timer not used.</div>
+                            <div class="small text-muted">CPU, memory, disk, cron and database sizes refresh on their own.</div>
+                            <div v-if="monLive" class="small text-success"><i class="bi bi-broadcast me-1"></i>Live over the socket, timer not used.</div>
                         </div>
                         <div class="d-flex align-items-center gap-2">
                             <select id="system_monitor_refresh_seconds" v-model="form.system_monitor_refresh_seconds" class="form-select form-select-sm" style="width: 100px" :disabled="!canWrite || monLive || !form.system_monitor_auto_refresh" aria-label="System monitor refresh interval">
@@ -456,7 +508,7 @@ function submit() {
                     <div v-if="canGlobal" class="gs-row gs-row-border">
                         <div>
                             <label class="fw-semibold" for="migrations_auto_off_minutes">Migrations auto-lock <span class="gs-pill muted ms-1">Global, super admin</span></label>
-                            <div class="small text-muted">After Migrations (Schema change, Run migrations) is unlocked it locks again on its own after this many minutes.</div>
+                            <div class="small text-muted">Migrations lock again by themselves after this many minutes.</div>
                         </div>
                         <div class="d-flex align-items-center gap-2">
                             <input id="migrations_auto_off_minutes" v-model="form.migrations_auto_off_minutes" type="number" min="1" max="120" class="form-control form-control-sm" style="width: 90px" :disabled="!canWrite" aria-label="Migrations auto-lock minutes" />
@@ -466,14 +518,14 @@ function submit() {
                     <div v-if="canGlobal" class="gs-row gs-row-border">
                         <div>
                             <label class="fw-semibold" for="db_tools_auto_lock_minutes">Database tools auto-lock <span class="gs-pill muted ms-1">Global, super admin</span></label>
-                            <div class="small text-muted">After Database tools (Import, Export, Search, SQL query, Structure, Operations) is unlocked it locks again on its own after this many minutes.</div>
+                            <div class="small text-muted">Database tools lock again by themselves after this many minutes.</div>
                         </div>
                         <div class="d-flex align-items-center gap-2">
                             <input id="db_tools_auto_lock_minutes" v-model="form.db_tools_auto_lock_minutes" type="number" min="1" max="120" class="form-control form-control-sm" style="width: 90px" :disabled="!canWrite" aria-label="Database tools auto-lock minutes" />
                             <span class="small text-muted">min</span>
                         </div>
                     </div>
-                    <small class="text-muted d-block mt-2">Refreshing pauses while the browser tab is in the background.</small>
+                    <small class="text-muted d-block mt-2">Refresh pauses while the tab is in the background.</small>
                 </div>
 
                 <!-- Request limits per IP (global, super admin) -->
@@ -485,9 +537,9 @@ function submit() {
                         <span class="gs-pill muted">Global, all companies</span>
                     </div>
                     <div class="rl-info">
-                        <div><i class="bi bi-globe2"></i> Limit per visitor IP, per minute. One setting for all companies.</div>
-                        <div><i class="bi bi-people"></i> Companies behind the same IP share the count; different IPs never affect each other.</div>
-                        <div><i class="bi bi-window"></i> Only this app's own pages. ERPLY and Shopify calls have their own limits.</div>
+                        <div><i class="bi bi-globe2"></i> Per visitor IP, per minute. Same for all companies.</div>
+                        <div><i class="bi bi-people"></i> Users behind one IP share the count.</div>
+                        <div><i class="bi bi-window"></i> Applies to the app's pages.</div>
                     </div>
                     <div v-for="l in general.request_limits" :key="l.key" class="rl-row">
                         <span class="rl-ico"><i :class="['bi', LIMIT_ICONS[l.key] || 'bi-speedometer2']"></i></span>
@@ -505,64 +557,8 @@ function submit() {
                         </div>
                     </div>
                     <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mt-2">
-                        <small class="text-muted">Too low a number can lock people out. Applies within seconds of saving.</small>
+                        <small class="text-muted">Too low can lock people out. Applies in seconds.</small>
                         <button v-if="canWrite && limitsCustom" type="button" class="btn btn-link btn-sm p-0 text-decoration-none" @click="resetAllLimits"><i class="bi bi-arrow-counterclockwise me-1"></i>Reset all to defaults</button>
-                    </div>
-                </div>
-
-                <!-- Login protection (global, super admin): lock after N wrong sign-ins, block the IP for good after M -->
-                <div v-if="canGlobal && general?.login_protection" :class="['gs-card', { open: open['login'] || lpErrors }]">
-                    <div class="gs-head" @click="tog('login', $event)">
-                        <span class="gs-icon"><i class="bi bi-shield-exclamation"></i></span>
-                        <h5>Login protection</h5>
-                        <span :class="['gs-pill', general.login_protection.blocked_count ? 'ok' : 'muted']">{{ general.login_protection.blocked_count }} blocked IP{{ general.login_protection.blocked_count === 1 ? '' : 's' }}</span>
-                        <span class="gs-pill muted">Global, all companies</span>
-                    </div>
-                    <div class="rl-info">
-                        <div><i class="bi bi-bell"></i> Consecutive unauthorized sign-ins from one IP (wrong password, unknown user, wrong 2FA code). A successful sign-in resets the count.</div>
-                        <div><i class="bi bi-lock"></i> At the first number: the IP is locked for 60 seconds and a <strong>critical</strong> alert is sent. A single wrong attempt sends no alert.</div>
-                        <div><i class="bi bi-slash-circle"></i> At the second number: the IP is blacklisted permanently (403 on every page) until you unblock it below. Private / local IPs are never auto-blocked.</div>
-                    </div>
-                    <div class="rl-row">
-                        <span class="rl-ico"><i class="bi bi-lock"></i></span>
-                        <div class="rl-text">
-                            <div class="fw-semibold">Lock and critical alert after</div>
-                            <div v-if="lpLockBad || form.errors.login_lock_after" class="text-danger small">{{ form.errors.login_lock_after || 'Use a number from 2 to 50.' }}</div>
-                        </div>
-                        <div class="rl-input">
-                            <div class="input-group input-group-sm">
-                                <input id="login_lock_after" v-model="form.login_lock_after" type="number" min="2" max="50" :class="['form-control', { 'is-invalid': lpLockBad || form.errors.login_lock_after }]" :disabled="!canWrite" aria-label="Lock after attempts" />
-                                <span class="input-group-text">attempts</span>
-                            </div>
-                        </div>
-                    </div>
-                    <div class="rl-row">
-                        <span class="rl-ico"><i class="bi bi-slash-circle"></i></span>
-                        <div class="rl-text">
-                            <div class="fw-semibold">Block IP permanently after</div>
-                            <div class="small text-muted">0 = never block permanently. Must be higher than the lock number.</div>
-                            <div v-if="lpBlockBad || form.errors.login_block_after" class="text-danger small">{{ form.errors.login_block_after || 'Use 0, or a number higher than the lock number.' }}</div>
-                        </div>
-                        <div class="rl-input">
-                            <div class="input-group input-group-sm">
-                                <input id="login_block_after" v-model="form.login_block_after" type="number" min="0" max="500" :class="['form-control', { 'is-invalid': lpBlockBad || form.errors.login_block_after }]" :disabled="!canWrite" aria-label="Block permanently after attempts" />
-                                <span class="input-group-text">attempts</span>
-                            </div>
-                        </div>
-                    </div>
-                    <div class="rl-row">
-                        <span class="rl-ico"><i class="bi bi-pc-display"></i></span>
-                        <div class="rl-text">
-                            <div class="fw-semibold">Also block local / private IPs (for testing)</div>
-                            <div class="small text-muted">Normally 127.0.0.1 and office / LAN addresses (192.168.x.x, 10.x.x.x) are never blocked, so you cannot lock yourself out. Turn this on only to test the permanent block on your own machine.</div>
-                        </div>
-                        <div class="form-check form-switch m-0">
-                            <input id="login_block_private" v-model="form.login_block_private" class="form-check-input" type="checkbox" role="switch" :disabled="!canWrite" />
-                        </div>
-                    </div>
-                    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mt-2">
-                        <small class="text-muted">See every attempt (IP, username, browser), the blocked IPs, block and unblock in one place.</small>
-                        <SmartLink href="/settings/login-security" class="btn btn-sm btn-light"><i class="bi bi-shield-exclamation me-1"></i>Open Login Security</SmartLink>
                     </div>
                 </div>
             </div>

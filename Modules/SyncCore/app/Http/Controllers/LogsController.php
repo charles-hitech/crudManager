@@ -101,20 +101,6 @@ class LogsController extends Controller
     {
         $refs = [];
 
-        // ERPLY invoice numbers: ERPLY-101180, ERPLY-101180-R1234567
-        if (preg_match_all('/ERPLY-\d+[\w-]*/i', $msg, $m)) {
-            foreach ($m[0] as $r) {
-                $refs[] = $r;
-            }
-        }
-
-        // ERPLY# style (purchase orders): ERPLY#12345
-        if (preg_match_all('/ERPLY#(\d+)/i', $msg, $m)) {
-            foreach ($m[0] as $r) {
-                $refs[] = $r;
-            }
-        }
-
         // "invoice #12345" or "payment #12345"
         if (preg_match_all('/(?:invoice|payment)\s+#(\d{3,})/i', $msg, $m)) {
             foreach ($m[1] as $r) {

@@ -5,7 +5,6 @@ namespace Modules\Dashboard\Http\Controllers;
 use App\Http\Controllers\Controller;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
-use Modules\Core\Services\ModeManager;
 use Modules\Dashboard\Support\AnalyticsQuery;
 use Modules\MenuManagement\Services\MenuAccessService;
 use Modules\Settings\Models\CrudWidget;
@@ -13,7 +12,7 @@ use Modules\Settings\Services\CrudRuntime;
 use Modules\Settings\Services\DataScreenMenu;
 
 /**
- * Analytics Report: sync outcomes from sync_log, filtered by module (ERPLY / Shopify) and a time range
+ * Analytics Report: activity log outcomes (entries / warnings / errors) and Data Studio screen reports for a time range
  * (default last 24 hours). The numbers come from AnalyticsQuery, shared with the CSV export and the Voice agent.
  */
 class AnalyticsController extends Controller
@@ -63,9 +62,9 @@ class AnalyticsController extends Controller
         ];
     }
 
-    public function index(Request $request, ModeManager $modeManager)
+    public function index(Request $request)
     {
-        $q = new AnalyticsQuery($modeManager->getActiveMode());
+        $q = new AnalyticsQuery;
         $module = AnalyticsQuery::module($request->query('module'));
         [$range, $from, $to] = AnalyticsQuery::window($request);
         [$prevFrom, $prevTo] = AnalyticsQuery::previous($from, $to);
@@ -79,17 +78,16 @@ class AnalyticsController extends Controller
                 'to' => $to->format('Y-m-d\TH:i'),
                 'label' => AnalyticsQuery::label($range, $from, $to),
             ],
-            'modules' => $q->perModule($from, $to),
-            'overall' => $q->summary($module, $from, $to),
-            'previous' => $q->summary($module, $prevFrom, $prevTo),
-            'flows' => $q->flows($module, $from, $to),
-            'entities' => $q->entities($module, $from, $to),
-            'trend' => $q->trend($module, $from, $to),
-            'topErrors' => $q->topErrors($module, $from, $to),
-            'recentFailures' => $q->recentFailures($module, $from, $to),
+            'modules' => ['activity' => $q->summary($from, $to)],
+            'overall' => $q->summary($from, $to),
+            'previous' => $q->summary($prevFrom, $prevTo),
+            'categories' => $q->categories($from, $to),
+            'trend' => $q->trend($from, $to),
+            'topErrors' => $q->topErrors($from, $to),
+            'recentFailures' => $q->recentFailures($from, $to),
             'data' => $module === 'data' ? $this->dataPayload($request, $from, $to) : null,
             'dataCount' => count($this->dataScreens($request)),
-            'lastSyncAt' => $q->lastSyncAt(),
+            'lastActivityAt' => $q->lastActivityAt(),
             'generatedAt' => now()->format('H:i'),
         ]);
     }
@@ -121,27 +119,27 @@ class AnalyticsController extends Controller
         }, 'analytics-data-'.($d['screen'] ?? 'screen').'-'.now()->format('Ymd-His').'.csv', ['Content-Type' => 'text/csv']);
     }
 
-    /** CSV of the entity breakdown for the current filter. */
-    public function export(Request $request, ModeManager $modeManager)
+    /** CSV of the category breakdown for the current filter. */
+    public function export(Request $request)
     {
-        $q = new AnalyticsQuery($modeManager->getActiveMode());
+        $q = new AnalyticsQuery;
         $module = AnalyticsQuery::module($request->query('module'));
         [, $from, $to] = AnalyticsQuery::window($request);
         if ($module === 'data') {
             return $this->exportData($request, $from, $to);
         }
-        $rows = $q->entities($module, $from, $to);
+        $rows = $q->categories($from, $to);
 
-        return response()->streamDownload(function () use ($rows, $module, $from, $to) {
+        return response()->streamDownload(function () use ($rows, $from, $to) {
             $out = fopen('php://output', 'w');
-            fputcsv($out, ['Module', 'From', 'To', 'Entity', 'Total', 'Success', 'Failed', 'Pending', 'Skipped', 'Retried', 'Success rate %', 'Last sync']);
+            fputcsv($out, ['From', 'To', 'Category', 'Total', 'Info', 'Warnings', 'Errors', 'Error rate %', 'Last entry']);
             foreach ($rows as $r) {
                 fputcsv($out, [
-                    $module, $from->toDateTimeString(), $to->toDateTimeString(), $r['entity'], $r['total'], $r['success'], $r['failed'],
-                    $r['pending'], $r['skipped'], $r['retried'], $r['total'] ? round($r['success'] / $r['total'] * 100, 1) : 0, $r['last_at'],
+                    $from->toDateTimeString(), $to->toDateTimeString(), $r['category'], $r['total'], $r['info'], $r['warning'], $r['error'],
+                    $r['total'] ? round($r['error'] / $r['total'] * 100, 1) : 0, $r['last_at'],
                 ]);
             }
             fclose($out);
-        }, 'analytics-'.$module.'-'.now()->format('Ymd-His').'.csv', ['Content-Type' => 'text/csv']);
+        }, 'analytics-activity-'.now()->format('Ymd-His').'.csv', ['Content-Type' => 'text/csv']);
     }
 }
