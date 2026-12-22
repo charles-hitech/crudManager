@@ -1,0 +1,88 @@
+x-app: &app
+  build:
+    context: .
+    args:
+      VITE_REVERB_APP_KEY: ${CRUD_REVERB_APP_KEY:-local-reverb-key}
+      VITE_REVERB_HOST: ${CRUD_REVERB_HOST:-localhost}
+      VITE_REVERB_PORT: ${CRUD_REVERB_PORT:-8080}
+      VITE_REVERB_SCHEME: ${CRUD_REVERB_SCHEME:-http}
+  image: crudmanager-app
+  env_file:
+    - path: .env.docker
+      required: false
+  environment: &env
+    APP_KEY: ${CRUD_APP_KEY:-}
+    APP_ENV: ${CRUD_APP_ENV:-local}
+    APP_DEBUG: ${CRUD_APP_DEBUG:-true}
+    APP_URL: ${CRUD_APP_URL:-http://localhost:8000}
+    REVERB_HOST: ${CRUD_REVERB_HOST:-localhost}
+    DB_CONNECTION: mysql
+    DB_HOST: db
+    DB_PORT: 3306
+    DB_DATABASE: ${CRUD_DB_DATABASE:-crudmanager}
+    DB_USERNAME: ${CRUD_DB_USERNAME:-crud}
+    DB_PASSWORD: ${CRUD_DB_PASSWORD:-secret}
+    REVERB_APP_ID: ${CRUD_REVERB_APP_ID:-100001}
+    REVERB_APP_KEY: ${CRUD_REVERB_APP_KEY:-local-reverb-key}
+    REVERB_APP_SECRET: ${CRUD_REVERB_APP_SECRET:-local-reverb-secret}
+  volumes:
+    - storage:/var/www/html/storage
+  depends_on:
+    db:
+      condition: service_healthy
+
+services:
+  app:
+    <<: *app
+    ports: ["8000:8000"]
+    environment:
+      <<: *env
+      RUN_MIGRATIONS: "true"
+      RUN_SEED: "true"
+    healthcheck:
+      test: ["CMD", "php", "-r", "exit(@fsockopen('127.0.0.1', 8000) ? 0 : 1);"]
+      interval: 5s
+      timeout: 5s
+      retries: 60
+
+  queue:
+    <<: *app
+    command: php artisan queue:work --tries=1 --sleep=3
+    depends_on:
+      app:
+        condition: service_healthy
+
+  scheduler:
+    <<: *app
+    command: php artisan schedule:work
+    depends_on:
+      app:
+        condition: service_healthy
+
+  reverb:
+    <<: *app
+    command: php artisan reverb:start --host=0.0.0.0 --port=8080
+    ports: ["8080:8080"]
+    depends_on:
+      app:
+        condition: service_healthy
+
+  db:
+    image: mysql:8.4
+    environment:
+      MYSQL_DATABASE: ${CRUD_DB_DATABASE:-crudmanager}
+      MYSQL_USER: ${CRUD_DB_USERNAME:-crud}
+      MYSQL_PASSWORD: ${CRUD_DB_PASSWORD:-secret}
+      MYSQL_ROOT_PASSWORD: ${CRUD_DB_ROOT_PASSWORD:-root}
+    volumes:
+      - dbdata:/var/lib/mysql
+    ports: ["3307:3306"]
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-uroot", "-p${CRUD_DB_ROOT_PASSWORD:-root}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+volumes:
+  dbdata:
+  storage:

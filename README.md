@@ -26,32 +26,32 @@ Pick **one** of the two ways. Option A (Docker) needs nothing installed except D
 3. **Free the ports** `8000` (app), `8080` (websocket) and `3307` (MySQL). Stop anything else using them.
 4. **Start everything with one command:**
    ```bash
-   ./setup.sh local          # Windows PowerShell: .\setup.ps1 local
+   docker compose up --build -d      # same command on Windows, Linux and macOS
    ```
-   The first run downloads images, installs Composer packages and builds the frontend, so it takes about 5-15 minutes. Later runs are fast. The script also creates the database, runs the migrations and seeds the default data.
+   The first run downloads images, installs Composer packages and builds the frontend, so it takes about 5-15 minutes. Later runs are fast. It also creates the database, runs the migrations and seeds the default data.
 5. **Open the app** at <http://localhost:8000> and log in with **`admin@example.com`** / **`Admin@1234`**. Change the password straight away.
 6. **Check it is healthy** (optional):
    ```bash
-   docker compose --env-file .env.docker ps
+   docker compose ps
    ```
    `app` should be *healthy*, and `queue`, `scheduler`, `reverb` and `db` should be *running*.
 
 If something fails, read the log and fix or report the error:
 ```bash
-docker compose --env-file .env.docker logs app
+docker compose logs app
 ```
 
 Everyday commands:
 
 | Task | Command |
 |---|---|
-| Start again / apply code changes | `./setup.sh local` |
-| Stop | `docker compose --env-file .env.docker down` |
-| Stop and wipe the database | `docker compose --env-file .env.docker down -v` |
-| Run artisan | `docker compose --env-file .env.docker exec app php artisan <command>` |
-| Live logs | `docker compose --env-file .env.docker logs -f` |
+| Start again / apply code changes | `docker compose up --build -d` |
+| Stop | `docker compose down` |
+| Stop and wipe the database | `docker compose down -v` |
+| Run artisan | `docker compose exec app php artisan <command>` |
+| Live logs | `docker compose logs -f` |
 
-For a production server see [Docker](#docker-details-and-production-server) below.
+For services, troubleshooting and the production server see [Docker](#docker-details-and-production-server) below.
 
 ### Option B: Manual (PHP, Node and MySQL installed)
 
@@ -104,22 +104,56 @@ Integration credentials are no longer used. Remaining settings (push, Reverb, ba
 
 ## Docker (details and production server)
 
-One command runs everything (app, queue worker, scheduler, Reverb, MySQL). No local PHP/Node/MySQL needed.
+One command runs everything (app, queue worker, scheduler, Reverb websocket, MySQL). No local PHP/Node/MySQL needed. The same commands work on Windows, Linux and macOS.
 
 ```bash
-./setup.sh local                 # development  -> http://localhost:8000
-./setup.sh server app.example.com   # production   -> http://app.example.com:8000
+docker compose up --build -d            # development -> http://localhost:8000 (any OS)
+./setup.sh local                        # same, plus a wait-until-healthy check (Git Bash / Linux / macOS)
+.\setup.ps1 local                       # same, from Windows PowerShell
+./setup.sh server app.example.com       # production  -> http://app.example.com:8000 (run on the Linux server)
 ```
 
-On Windows PowerShell use `.\setup.ps1 local` (server mode: run `./setup.sh server <domain>` on the Linux server).
+Prerequisite: Docker Desktop (Windows/macOS) or Docker Engine + the compose plugin (Linux) must be **running**. If you see `failed to connect to the docker API ... dockerDesktopLinuxEngine`, start Docker Desktop and wait until it shows *Engine running*.
 
-- Migrations and the first-time seed run automatically. Login: `admin@example.com` / `Admin@1234` (change it).
-- Settings live in `.env.docker` (created by the script; `server` mode generates random DB/Reverb secrets). Defaults are in [.env.docker.example](.env.docker.example). It is separate from your normal `.env`.
-- `server` mode adds [docker-compose.prod.yml](docker-compose.prod.yml): auto-restart, debug off, MySQL not exposed. Put nginx/Caddy with HTTPS in front if needed.
-- `VITE_REVERB_*` are baked in at build time; re-run the script after changing them. Re-running is safe (no reseed).
-- Plain equivalent: `docker compose --env-file .env.docker up --build -d`
-- Artisan: `docker compose --env-file .env.docker exec app php artisan <command>`
-- Stop: `docker compose --env-file .env.docker down` (add `-v` to wipe the database)
+### What starts
+
+| Service | What it does | Port |
+|---|---|---|
+| `app` | web app (PHP built-in server), runs migrations and the first-time seed | 8000 |
+| `queue` | `php artisan queue:work` | - |
+| `scheduler` | `php artisan schedule:work` (maintenance and cron jobs) | - |
+| `reverb` | realtime websocket (`php artisan reverb:start`) | 8080 |
+| `db` | MySQL 8.4 (data kept in the `dbdata` volume) | 3307 (host) -> 3306 |
+
+### Commands
+
+| Task | Command |
+|---|---|
+| Start / apply code changes | `docker compose up --build -d` |
+| Check status | `docker compose ps` (`app` and `db` should be *healthy*) |
+| Live logs (all / one service) | `docker compose logs -f` / `docker compose logs app` |
+| Run artisan | `docker compose exec app php artisan <command>` |
+| Open a shell in the app | `docker compose exec app sh` |
+| Stop (keep data) | `docker compose down` |
+| Stop and wipe the database and storage | `docker compose down -v` |
+
+### Notes
+
+- Migrations and the first-time seed run automatically (once, tracked in `storage/.seeded`). Login: `admin@example.com` / `Admin@1234` (change it).
+- The app key is generated once and kept in the `storage` volume (shared by all containers). Set `CRUD_APP_KEY` to provide your own.
+- Docker does **not** use your normal `.env`. Optional overrides go in `.env.docker` (copy [.env.docker.example](.env.docker.example)) and use the `CRUD_` prefix, e.g. `CRUD_DB_PASSWORD=change-me`, so they never clash with the Laravel `.env`. All values have defaults.
+- `server` mode generates random DB/Reverb secrets into `.env.docker`, and adds [docker-compose.prod.yml](docker-compose.prod.yml): auto-restart, debug off, MySQL not exposed. Put nginx/Caddy with HTTPS in front if needed. With a `.env.docker` use `docker compose --env-file .env.docker <command>`.
+- `VITE_REVERB_*` are baked into the frontend at build time: re-run `docker compose up --build -d` after changing the Reverb settings. Re-running is safe (no reseed).
+- After a failed first run, run `docker compose down -v` once to remove a half-initialised volume, then start again.
+
+### Troubleshooting
+
+| Problem | Fix |
+|---|---|
+| `failed to connect to the docker API` | Docker Desktop is not running: start it and wait for *Engine running*. |
+| `app` keeps restarting / unhealthy | `docker compose logs app` and read the first error. |
+| Port already in use (8000 / 8080 / 3307) | Stop the other program (e.g. `php artisan serve`, Laragon MySQL on 3307) or change the port mapping in `docker-compose.yml`. |
+| 500 on the login page after changing settings | `docker compose down -v`, then `docker compose up --build -d`. |
 
 ### Scheduler (required for maintenance jobs)
 
