@@ -362,7 +362,7 @@ const VIEW_MODES = [...MODES, ['off', 'Off', 'eye-slash']];
                 <span class="ss-ico"><i class="bi bi-lightning-charge"></i></span>
                 <div><h6 class="ss-title">Actions and rules</h6><p class="ss-help">What people can do on this screen.</p></div>
             <span class="ss-sum">{{ [config.actions.create && 'add', config.actions.edit && 'edit', config.actions.delete && 'delete'].filter(Boolean).join(', ') || 'view only' }}</span><i class="ss-chev bi"></i></header>
-            <div v-if="readOnly" class="ss-ro"><i class="bi bi-lock"></i> System table: view only. Add, edit, delete, status change and sync are switched off.</div>
+            <div v-if="readOnly" class="ss-ro"><i class="bi bi-lock"></i> System table: view only. Add, edit, delete and status change are switched off.</div>
             <div class="ss-opts">
                 <label :class="['ss-opt', { on: config.actions.create, off: readOnly }]"><DsCheck v-model="config.actions.create" :disabled="readOnly" /><span><b>Allow add</b><small>Show the "Add record" button</small></span></label>
                 <label :class="['ss-opt', { on: config.actions.edit, off: readOnly }]"><DsCheck v-model="config.actions.edit" :disabled="readOnly" /><span><b>Allow edit</b><small>Edit button on each row</small></span></label>

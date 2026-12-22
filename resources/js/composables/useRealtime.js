@@ -1,4 +1,5 @@
 import { ref, onMounted, onBeforeUnmount, watch, unref } from 'vue';
+import { getEcho } from '../echo';
 
 // Several components (layout bell + the page) can listen on the same channel. Echo returns one shared channel
 // object per name, so leave it only when the last listener is gone.
@@ -34,11 +35,11 @@ export function useRealtime(channel, events, onEvent, opts = {}) {
 
     const leave = () => {
         if (bound) list.forEach((e) => bound.stopListening(e, fire));
-        if (current && window.Echo) {
+        if (current && getEcho()) {
             const n = (users.get(current) ?? 1) - 1;
             if (n <= 0) {
                 users.delete(current);
-                window.Echo.leave(current);
+                getEcho().leave(current);
             } else {
                 users.set(current, n);
             }
@@ -51,11 +52,11 @@ export function useRealtime(channel, events, onEvent, opts = {}) {
     const join = () => {
         leave();
         const name = unref(channel);
-        if (!window.Echo || !name || !isEnabled()) return;
+        if (!getEcho() || !name || !isEnabled()) return;
 
         current = name;
         users.set(name, (users.get(name) ?? 0) + 1);
-        const ch = window.Echo.private(name);
+        const ch = getEcho().private(name);
         bound = ch;
         list.forEach((e) => ch.listen(e, fire));
         // A channel another component already subscribed to will not fire "subscribed" again.
@@ -67,7 +68,7 @@ export function useRealtime(channel, events, onEvent, opts = {}) {
     onMounted(() => {
         join();
         // Track socket drops so polling resumes automatically; resubscribe when the socket is back.
-        const conn = window.Echo?.connector?.pusher?.connection;
+        const conn = getEcho()?.connector?.pusher?.connection;
         if (conn) {
             stateHandler = ({ current: state }) => {
                 if (state !== 'connected') connected.value = false;
@@ -79,7 +80,7 @@ export function useRealtime(channel, events, onEvent, opts = {}) {
 
     onBeforeUnmount(() => {
         clearTimeout(timer);
-        if (stateHandler) window.Echo?.connector?.pusher?.connection?.unbind('state_change', stateHandler);
+        if (stateHandler) getEcho()?.connector?.pusher?.connection?.unbind('state_change', stateHandler);
         leave();
     });
 

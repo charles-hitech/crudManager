@@ -14,7 +14,7 @@ onMounted(() => nextTick(() => document.querySelector('.settings-tabs .nav-link.
 const props = defineProps({
     tab: { type: String, default: 'general' },
     pageTitle: String,
-    settings: Object,
+    // Cron tab
     canWrite: Boolean,
     // General / Email tabs
     general: Object,
@@ -58,7 +58,7 @@ const tabs = computed(() => {
         <div class="settings-hero-icon"><i class="bi bi-gear"></i></div>
         <div>
             <h2 class="mb-1">Settings</h2>
-            <p class="text-muted mb-0">Application branding, email delivery, schedules and notifications.</p>
+            <p class="text-muted mb-0">Application branding, email delivery, cron jobs, notifications and the AI assistant.</p>
         </div>
     </div>
 
@@ -70,7 +70,7 @@ const tabs = computed(() => {
 
     <!-- General: application settings on the left, email on the right. -->
     <div v-if="tab === 'general'" class="row g-4">
-        <div class="col-xl-6"><GeneralTab :general="general" :general-global="generalGlobal" :settings="settings" :can-write="canWriteGeneral" /></div>
+        <div class="col-xl-6"><GeneralTab :general="general" :general-global="generalGlobal" :can-write="canWriteGeneral" /></div>
         <div class="col-xl-6"><EmailTab :email="email" :email-global="emailGlobal" :mail-defaults="mailDefaults" :can-write="canWriteGeneral" :user-email="userEmail" /></div>
     </div>
     <CronTab v-else-if="tab === 'cron' && cron" :cron="cron" :can-write="canWrite" />
@@ -116,12 +116,19 @@ const tabs = computed(() => {
     /* Nothing is hidden off-screen: the tabs wrap onto a second row and share the width (a row of 5 would be cut off) */
     /* (public/assets/css/theme.css forces a scrolling row for every .np-tabs, hence the !important) */
     /* Separate white chips with a border (no grey-on-grey track), each as wide as its full label, wrapping onto rows */
-    .np-tabs.st-sub { display: flex !important; flex-wrap: wrap !important; overflow: visible !important; width: 100%; max-width: 100%; border-radius: 0; background: none; padding: 0; margin-bottom: 12px; gap: 6px !important; }
+    .np-tabs.st-sub { display: flex !important; flex-wrap: wrap !important; overflow: visible !important; width: 100%; max-width: 100%; border-radius: 0; background: none; padding: 0; margin-bottom: 10px; gap: 4px !important; }
     .np-tabs.st-sub > li { flex: 0 0 auto; max-width: 100%; }
-    .np-tabs.st-sub .np-tab { width: auto; justify-content: center; height: 32px !important; font-size: .76rem !important; font-weight: 600; padding: 0 12px !important; gap: 5px !important; border-radius: 999px; background: var(--card-bg, #fff); color: var(--text-main, #334155); border: 1px solid rgba(128, 128, 128, .32); box-shadow: none; }
+    .np-tabs.st-sub .np-tab { width: auto; justify-content: center; height: 26px !important; font-size: .7rem !important; font-weight: 600; padding: 0 9px !important; gap: 4px !important; border-radius: 999px; background: var(--card-bg, #fff); color: var(--text-main, #334155); border: 1px solid rgba(128, 128, 128, .32); box-shadow: none; }
     .np-tabs.st-sub .np-tab.on { background: rgb(var(--accent-rgb, 5, 150, 105)); border-color: rgb(var(--accent-rgb, 5, 150, 105)); color: #fff; font-weight: 700; box-shadow: 0 2px 8px rgba(var(--accent-rgb, 5, 150, 105), .32); }
-    .np-tabs.st-sub .np-tab > i { flex: none; font-size: .85rem !important; }
-    .np-tabs.st-sub .np-badge { font-size: .64rem; padding: 0 6px; }
+    .np-tabs.st-sub .np-tab > i { flex: none; font-size: .75rem !important; }
+    .np-tabs.st-sub .np-badge { font-size: .58rem; padding: 0 5px; line-height: 1.5; }
+}
+/* Phones: main tabs = small, evenly sized chips in a 2-column grid (nothing hidden off-screen) */
+@media (max-width: 767.98px) {
+    .settings-tabs.nav-tabs { display: grid !important; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px !important; overflow: visible !important; margin: 0 0 12px !important; padding: 0 !important; -webkit-mask-image: none !important; mask-image: none !important; }
+    .settings-tabs .nav-item { flex: none; min-width: 0; }
+    .settings-tabs .nav-link { width: 100%; height: 34px !important; padding: 0 8px 0 5px !important; gap: 6px !important; font-size: .78rem !important; border-radius: 10px; overflow: hidden; text-overflow: ellipsis; }
+    .settings-tabs .nav-link i { width: 24px !important; height: 24px !important; font-size: .85rem !important; border-radius: 7px; flex: 0 0 auto; }
 }
 .settings-narrow { max-width: 860px; }
 .settings-narrow .card { border-radius: 14px; }

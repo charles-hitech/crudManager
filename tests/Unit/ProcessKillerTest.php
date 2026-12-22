@@ -9,7 +9,7 @@ class ProcessKillerTest extends TestCase
 {
     private function row(array $over = []): array
     {
-        return $over + ['id' => 500, 'user' => 'app_user', 'host' => '10.0.0.1', 'db' => 'erply', 'command' => 'Sleep', 'time' => 3, 'state' => null, 'query' => null, 'active' => false];
+        return $over + ['id' => 500, 'user' => 'app_user', 'host' => '10.0.0.1', 'db' => 'crud_manager', 'command' => 'Sleep', 'time' => 3, 'state' => null, 'query' => null, 'active' => false];
     }
 
     public function test_only_the_app_users_threads_may_be_killed(): void
@@ -33,7 +33,7 @@ class ProcessKillerTest extends TestCase
 
     public function test_running_schema_changes_are_recognised(): void
     {
-        foreach (['ALTER TABLE a ADD b int', "  alter table a", '/* x */ CREATE INDEX i ON t(c)', 'drop table t', 'TRUNCATE t', 'rename table a to b'] as $sql) {
+        foreach (['ALTER TABLE a ADD b int', '  alter table a', '/* x */ CREATE INDEX i ON t(c)', 'drop table t', 'TRUNCATE t', 'rename table a to b'] as $sql) {
             $this->assertTrue(K::isDdl($sql), $sql);
         }
         foreach (['SELECT * FROM alter_log', 'insert into t values (1)', null, ''] as $sql) {

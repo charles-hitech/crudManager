@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Support\ReverbProcess;
 use App\Support\ReverbSettings;
 use App\Support\SecretCrypt;
 use Illuminate\Support\Facades\Cache;
@@ -65,7 +66,7 @@ class ReverbSettingsTest extends TestCase
     {
         Cache::forget('laravel:reverb:restart');
 
-        \App\Support\ReverbProcess::signalRestart();
+        ReverbProcess::signalRestart();
 
         $this->assertNotNull(Cache::get('laravel:reverb:restart'));
         Cache::forget('laravel:reverb:restart');
@@ -74,7 +75,7 @@ class ReverbSettingsTest extends TestCase
     public function test_child_process_gets_an_explicit_environment_without_request_only_variables(): void
     {
         $_SERVER['HTTP_X_PROBE'] = 'secret-header';
-        $m = new \ReflectionMethod(\App\Support\ReverbProcess::class, 'childEnv');
+        $m = new \ReflectionMethod(ReverbProcess::class, 'childEnv');
         $m->setAccessible(true);
 
         $env = $m->invoke(null);

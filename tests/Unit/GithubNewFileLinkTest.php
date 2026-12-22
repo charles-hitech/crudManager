@@ -8,7 +8,7 @@ use PHPUnit\Framework\TestCase;
 
 class GithubNewFileLinkTest extends TestCase
 {
-    private const REPO = 'HiTechValley/erplyToShopifyIntegration';
+    private const REPO = 'charles-hitech/crudManager';
 
     public function test_url_shape_and_round_trip_of_the_content(): void
     {

@@ -143,7 +143,7 @@ function setPerPage(n) { perPage.value = n; run(1, ranSql.value); }
 .tp-intro { margin: 0 0 14px; font-size: .84rem; color: var(--text-muted); }
 .sq-code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: .85rem; line-height: 1.5; border-radius: 12px; }
 .sq-ac-wrap { position: relative; }
-.sq-ac { position: absolute; left: 8px; top: calc(100% - 6px); z-index: 20; min-width: 340px; max-width: 95%; margin: 0; padding: 4px; list-style: none; border: 1px solid var(--card-border); border-radius: 10px; background: var(--card-bg, #fff); box-shadow: 0 10px 28px rgba(0,0,0,.18); }
+.sq-ac { position: absolute; left: 8px; top: calc(100% - 6px); z-index: 20; min-width: min(340px, 92%); max-width: 95%; margin: 0; padding: 4px; list-style: none; border: 1px solid var(--card-border); border-radius: 10px; background: var(--card-bg, #fff); box-shadow: 0 10px 28px rgba(0,0,0,.18); }
 .sq-ac li { display: flex; align-items: center; gap: .6rem; padding: .35rem .6rem; border-radius: 7px; cursor: pointer; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: .8rem; }
 .sq-ac-h { cursor: default !important; font-family: system-ui, sans-serif !important; font-size: .68rem !important; color: var(--text-muted); padding: .2rem .6rem .35rem !important; border-bottom: 1px solid var(--card-border); margin-bottom: 3px; }
 .sq-ac li > i { color: var(--text-muted); }

@@ -7,8 +7,8 @@ use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\Log;
 
 /**
- * The ERPLY password / proxy list kept in the `settings` table are stored with Laravel's encryption (APP_KEY),
- * like the Shopify tokens. They must be readable again (they are sent to ERPLY), so they cannot be hashed.
+ * Secrets kept in the `settings` table are stored with Laravel's encryption (APP_KEY).
+ * They must be readable again, so they cannot be hashed.
  * Every stored value is encrypted; there is no plain-text fallback.
  */
 final class SecretCrypt
@@ -17,8 +17,7 @@ final class SecretCrypt
     public const SETTING_KEYS = [];
 
     /**
-     * Connection identity (not secret in the sense of a password, but it tells a database dump which ERPLY account / Shopify store
-     * this is): encrypted too, but read with the tolerant `read()` so a value saved before the migration still works.
+     * Connection identity values: encrypted too, but read with the tolerant `read()` so a value saved before encryption still works.
      */
     public const IDENTITY_KEYS = [];
 

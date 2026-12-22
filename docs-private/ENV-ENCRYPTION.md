@@ -108,7 +108,7 @@ server. Update the password manager.
 Treat every value as leaked (the attacker may already have read them).
 
 1. Lock the door: change the cPanel password, reset 2FA, remove unknown SSH keys (cPanel > SSH Access), log out sessions.
-2. Rotate the values themselves, then the key (section 6): DB password, Shopify / Erply tokens, mail password,
+2. Rotate the values themselves, then the key (section 6): DB password, third-party API tokens, mail password,
    `CRON_ACCESS_KEY`, the GitHub deploy key (`SSH_PRIVATE_KEY`), and `APP_KEY` (put the old one in
    `APP_PREVIOUS_KEYS` so encrypted columns still open).
 3. Look for backdoors: new PHP files, `eval` / `base64_decode` in uploads, unknown cron jobs, `.htaccess` changes, new

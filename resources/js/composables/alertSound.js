@@ -40,12 +40,19 @@ const SOUNDS = {
 };
 
 // Uploaded sounds (Settings > Notifications): id -> audio URL. Set from the shared page props (AppLayout) and by the settings page.
-let files = {};
+const LIB_KEY = 'alertSound:library';
+const readCached = () => { try { return JSON.parse(localStorage.getItem(LIB_KEY)) || {}; } catch { return {}; } };
+let files = typeof localStorage === 'undefined' ? {} : readCached(); // remembered, so a signed-out page can still play uploaded files
 const players = {};
 const MAX_FILE_SECONDS = 5;
 
 export function setSoundLibrary(map) {
-    files = map && typeof map === 'object' ? map : {};
+    // The shared props send a list [{id, name, url}] (or an id -> url map); keep an id -> url map.
+    const out = {};
+    if (Array.isArray(map)) map.forEach((e) => { if (e?.url) out[e.id] = e.url; });
+    else if (map && typeof map === 'object') Object.assign(out, map);
+    files = out;
+    try { localStorage.setItem(LIB_KEY, JSON.stringify(out)); } catch { /* storage unavailable */ }
 }
 
 function playFile(url) {
@@ -57,9 +64,9 @@ function playFile(url) {
 }
 
 /** Play a tone by key (built-in tone or uploaded file). 'none', unknown keys and blocked audio are silent (never throws). */
-export function playSound(key) {
+export function playSound(key, url = '') {
     try {
-        if (files[key]) return playFile(files[key]);
+        if (files[key] || (url && !SOUNDS[key])) return playFile(files[key] || url);
         const play = SOUNDS[key];
         if (!play) return;
         const ac = context();

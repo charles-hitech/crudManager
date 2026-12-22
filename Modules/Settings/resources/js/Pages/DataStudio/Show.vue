@@ -79,11 +79,6 @@ const listCols = computed(() => props.def.columns.filter((c) => c.show_in_list))
 const toggleCols = computed(() => [...(selectable.value ? [{ label: 'Select', locked: true }] : []), ...listCols.value.map((c) => c.label), { label: 'Actions', locked: true }]);
 const status = computed(() => props.def.status);
 const statusCol = computed(() => status.value?.column);
-const canPush = computed(() => props.def.sync?.shopify_push?.enabled);
-const canPull = computed(() => props.def.sync?.erply_pull?.enabled);
-// Saved sync switches that Settings currently block (the server sends the reason); the buttons are hidden meanwhile.
-const paused = computed(() => [props.def.sync?.erply_pull?.paused, props.def.sync?.shopify_push?.paused].filter(Boolean));
-const hasShopifyStatus = computed(() => rows.value.some((r) => 'shopify_sync_status' in r.data));
 
 // Every action message is a toast (type: success | danger | warning | info).
 const flash = (type, text) => toast(type, text);
@@ -257,35 +252,6 @@ async function remove(row) {
     const r = await api(`${base}/records/${row.id}`, 'DELETE');
     r.ok ? (flash('success', 'Record deleted.'), load()) : flash('danger', errorText(r));
 }
-const pushLabel = (row) => {
-    const s = row.data.shopify_sync_status;
-    return s === 'failed' ? 'Retry' : s === 'synced' ? 'Re-sync' : 'Push';
-};
-const showSync = (b) => `${b.synced ?? 0} synced, ${b.failed ?? 0} failed, ${b.skipped ?? 0} skipped` + (b.errors?.length ? `: ${b.errors.slice(0, 3).join(' | ')}` : '');
-async function pushRow(row) {
-    const r = await api(`${base}/records/${row.id}/push`, 'POST');
-    flash(r.ok && r.body.success ? 'success' : 'danger', r.ok ? showSync(r.body) : errorText(r));
-    load();
-}
-async function pullRow(row) {
-    const r = await api(`${base}/records/${row.id}/pull`, 'POST');
-    flash(r.ok && r.body.success ? 'success' : 'danger', r.ok ? (r.body.success ? 'Pulled from Erply.' : (r.body.errors ?? []).join(' | ')) : errorText(r));
-    load();
-}
-async function pushSelected() {
-    if (!ids().length) return;
-    if (!(await confirmDialog({ title: 'Push to Shopify?', message: `${ids().length} selected record(s) will be pushed one by one.`, confirmText: 'Push' }))) return;
-    const r = await api(`${base}/push`, 'POST', { ids: ids() });
-    flash(r.ok && r.body.success ? 'success' : 'danger', r.ok ? showSync(r.body) : errorText(r));
-    load();
-}
-async function retryFailed() {
-    const failed = rows.value.filter((r) => r.data.shopify_sync_status === 'failed' && r.can.push).map((r) => r.id);
-    if (!failed.length) return flash('info', 'No failed records on this page.');
-    const r = await api(`${base}/push`, 'POST', { ids: failed });
-    flash(r.ok && r.body.success ? 'success' : 'danger', r.ok ? showSync(r.body) : errorText(r));
-    load();
-}
 const bulkValue = ref('');
 async function applyStatus() {
     if (!bulkValue.value || !ids().length) return;
@@ -316,13 +282,13 @@ async function deleteSelected() {
 }
 const statusOpts = computed(() => (status.value?.values ?? []).map((v) => ({ value: v.value, label: v.label })));
 const canAnyEdit = computed(() => props.def.actions.edit);
-// The tick boxes only exist when something can act on a selection (bulk delete, bulk status change, Shopify push).
+// The tick boxes only exist when something can act on a selection (bulk delete, bulk status change).
 function rowClick(row, e) {
     if (props.def.view === 'off' || e.target.closest('button, a, input, select, label, .dsv-actions, .dsv-chk, [role=listbox], [role=option], .ss-pill, .ss-menu, .dt')) return;
     if (window.getSelection && String(window.getSelection()).length) return;
     openDetails(row);
 }
-const selectable = computed(() => !!props.def.bulk_delete || !!canPush.value || !!(props.def.status?.bulk_change && canAnyEdit.value));
+const selectable = computed(() => !!props.def.bulk_delete || !!(props.def.status?.bulk_change && canAnyEdit.value));
 const hasFilters = computed(() => !!(q.search || q.status || q.count || activeFilters.value.length));
 function clearAll() {
     q.search = '';
@@ -376,8 +342,6 @@ const wideForm = computed(() => formFields(props.def).length > 4);
             <SmartLink href="/settings/data-studio" class="btn btn-sm btn-outline-secondary ms-auto"><i class="bi bi-sliders"></i> Data Studio</SmartLink>
         </header>
 
-        <div v-for="p in paused" :key="p" class="dsv-paused"><i class="bi bi-pause-circle"></i> {{ p }} The sync buttons are hidden until then.</div>
-
         <!-- toolbar: search, filters, actions; status chips on their own row -->
         <section ref="toolbarEl" class="dsv-top">
             <!-- 1. count blocks: equal cards across the full width (click one to filter the list) -->
@@ -388,10 +352,9 @@ const wideForm = computed(() => formFields(props.def).length > 4);
                 </button>
             </div>
             <!-- 2. actions -->
-            <div v-if="def.actions.create || (canPush && hasShopifyStatus)" class="dsv-row dsv-actions-row">
+            <div v-if="def.actions.create" class="dsv-row dsv-actions-row">
                 <span class="dsv-spacer"></span>
                 <button v-if="def.actions.create" type="button" class="dsv-btn primary" @click="openAdd"><i class="bi bi-plus-lg"></i> Add record</button>
-                <button v-if="canPush && hasShopifyStatus" type="button" class="dsv-btn warn" @click="retryFailed"><i class="bi bi-arrow-repeat"></i> Retry failed</button>
             </div>
             <!-- 3. search + filters on the left; count, rows per page and columns on the right -->
             <div class="dsv-row dsv-controls">
@@ -423,7 +386,6 @@ const wideForm = computed(() => formFields(props.def).length > 4);
                 <div style="min-width:190px"><SearchSelect small v-model="bulkValue" :options="statusOpts" placeholder="Change status to…" /></div>
                 <button class="btn btn-sm btn-outline-primary" :disabled="!bulkValue" @click="applyStatus">Apply</button>
             </template>
-            <button v-if="canPush" class="btn btn-sm btn-outline-success" @click="pushSelected"><i class="bi bi-cloud-upload"></i> Push to Shopify</button>
             <button v-if="def.bulk_delete" class="btn btn-sm btn-danger" @click="deleteSelected"><i class="bi bi-trash"></i> Delete selected</button>
             <button class="btn btn-sm btn-link ms-auto" @click="toggleAll(false)">Clear selection</button>
         </div>
@@ -460,8 +422,6 @@ const wideForm = computed(() => formFields(props.def).length > 4);
                         </td>
                         <td class="dsv-actions">
                             <button v-if="def.view !== 'off'" class="dsv-ab" title="View details" @click="openDetails(row)"><i class="bi bi-eye"></i></button>
-                            <button v-if="canPull && row.can.pull" class="dsv-ab info" title="Pull this record from Erply" @click="pullRow(row)"><i class="bi bi-cloud-download"></i></button>
-                            <button v-if="canPush && row.can.push" class="dsv-ab ok dsv-ab-text" title="Push this record to Shopify" @click="pushRow(row)"><i class="bi bi-cloud-upload"></i> {{ pushLabel(row) }}</button>
                             <button v-if="def.actions.edit && row.can.edit" class="dsv-ab" title="Edit" @click="openEdit(row)"><i class="bi bi-pencil"></i></button>
                             <button v-if="def.actions.delete && row.can.delete" class="dsv-ab bad" title="Delete" @click="remove(row)"><i class="bi bi-trash"></i></button>
                         </td>
@@ -532,7 +492,6 @@ const wideForm = computed(() => formFields(props.def).length > 4);
 .dsv-ro { margin-left: 10px; padding: 2px 9px; border-radius: 999px; font-weight: 600; color: #b45309; background: rgba(217, 119, 6, .12); }
 .dsv-sub { color: var(--text-muted); font-size: .8rem; }
 .dsv-count { color: var(--accent); font-weight: 700; }
-.dsv-paused { margin-bottom: 10px; padding: 8px 12px; border-radius: 10px; font-size: .8rem; color: #b45309; background: rgba(217, 119, 6, .10); border: 1px solid rgba(217, 119, 6, .25); }
 
 /* toolbar */
 .dsv-top { position: sticky; top: 0; z-index: 8; display: flex; flex-direction: column; gap: 10px; padding: 2px 0 10px; margin-bottom: 4px; background: var(--main-bg, var(--bs-body-bg)); }

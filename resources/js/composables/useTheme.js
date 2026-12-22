@@ -1,6 +1,6 @@
 import { ref } from 'vue';
 
-const KEY = 'erply-theme';
+const KEY = 'crud-theme';
 
 function stored() {
     try {

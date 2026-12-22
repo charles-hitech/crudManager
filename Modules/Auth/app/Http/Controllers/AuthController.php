@@ -7,7 +7,7 @@ use App\Models\User;
 use App\Support\AttemptLimiter;
 use App\Support\LoginAlerts;
 use App\Support\LoginBlocklist;
-use App\Support\LoginProtection;
+use App\Support\LoginDevices;
 use App\Support\LoginThrottle;
 use App\Support\TwoFactor;
 use Illuminate\Http\Request;
@@ -17,6 +17,7 @@ use Illuminate\Support\Facades\Hash;
 use Inertia\Inertia;
 use Modules\Company\Models\Company;
 use Modules\Core\Services\ActivityLogger;
+use Modules\Settings\Models\AppSetting;
 
 /**
  * Replicates the legacy login.php / login-post.php / logout.php flow:
@@ -34,7 +35,10 @@ class AuthController extends Controller
         }
 
         // A refresh while locked keeps the Sign in button disabled with the time that is left.
-        return Inertia::render('Auth::Login', ['lockSeconds' => LoginThrottle::remaining((string) $request->ip())]);
+        return Inertia::render('Auth::Login', [
+            'lockSeconds' => LoginThrottle::remaining((string) $request->ip()),
+            'rememberDays' => AppSetting::rememberDays(),
+        ]);
     }
 
     /** Redirect back to the login page with the lock message + seconds (the page disables Sign in and counts down). */
@@ -43,14 +47,6 @@ class AuthController extends Controller
         return redirect('/login')
             ->with('login_error', "Too many failed attempts. Try again in {$seconds} seconds.")
             ->with('login_lock', $seconds);
-    }
-
-    /** The wrong attempt that reaches the permanent-block number blocks the IP: this very response is already the 403. */
-    private function abortIfBlocked(string $ip): void
-    {
-        if (LoginBlocklist::isBlocked($ip)) {
-            abort(403, 'Your IP address is blocked.');
-        }
     }
 
     public function login(Request $request)
@@ -78,10 +74,9 @@ class AuthController extends Controller
         // Unknown user and wrong password are indistinguishable to the caller (and both count as a wrong attempt).
         if (! $user || ! Hash::check($password, $user->password)) {
             LoginAlerts::failed($ip, $user, 'password', $login);
-            $lock = LoginThrottle::fail($ip);
-            $this->abortIfBlocked($ip);
-            if ($lock) {
-                app(ActivityLogger::class)->warning("Login locked: IP {$ip} blocked for {$lock}s after ".LoginProtection::lockAfter().' failed attempts', 'auth');
+            LoginBlocklist::strike($ip, 'wrong password / unknown user', $user, $login, 'password');
+            if ($lock = LoginThrottle::fail($ip)) {
+                app(ActivityLogger::class)->warning("Login locked: IP {$ip} blocked for {$lock}s after ".LoginThrottle::MAX_ATTEMPTS.' failed attempts', 'auth');
                 LoginAlerts::locked($ip, $lock);
 
                 return $this->lockedResponse($lock);
@@ -100,9 +95,8 @@ class AuthController extends Controller
         if (! $user->ipAllowed($ip)) {
             app(ActivityLogger::class)->warning("Login refused: \"{$user->username}\" is not allowed from IP {$ip} (IP whitelist)", 'auth');
             LoginAlerts::failed($ip, $user, 'ip');
-            $lock = LoginThrottle::fail($ip);
-            $this->abortIfBlocked($ip);
-            if ($lock) {
+            LoginBlocklist::strike($ip, 'sign-in from a non-whitelisted IP', $user, $login, 'ip');
+            if ($lock = LoginThrottle::fail($ip)) {
                 LoginAlerts::locked($ip, $lock);
 
                 return $this->lockedResponse($lock);
@@ -125,6 +119,7 @@ class AuthController extends Controller
         }
 
         LoginThrottle::clear($ip);
+        LoginBlocklist::reset($ip);
 
         return $this->signIn($request, $user, $request->boolean('remember'));
     }
@@ -182,9 +177,8 @@ class AuthController extends Controller
 
         if (! TwoFactor::check($user, (string) $request->input('code'))) {
             LoginAlerts::failed($ip, $user, '2fa');
-            $lock = LoginThrottle::fail($ip);
-            $this->abortIfBlocked($ip);
-            if ($lock) {
+            LoginBlocklist::strike($ip, 'wrong two-factor code', $user, null, '2fa');
+            if ($lock = LoginThrottle::fail($ip)) {
                 app(ActivityLogger::class)->warning("Two-factor locked: IP {$ip} blocked for {$lock}s after too many wrong codes", 'auth');
                 LoginAlerts::locked($ip, $lock);
                 $request->session()->forget(self::PENDING_KEY);
@@ -200,6 +194,7 @@ class AuthController extends Controller
         $remember = (bool) ($request->session()->get(self::PENDING_KEY)['remember'] ?? false);
         $request->session()->forget(self::PENDING_KEY);
         LoginThrottle::clear($ip);
+        LoginBlocklist::reset($ip);
 
         return $this->signIn($request, $user, $remember);
     }
@@ -207,14 +202,16 @@ class AuthController extends Controller
     /** Final step shared by both login paths: start the session, stamp the last login, go where the user was heading. */
     private function signIn(Request $request, User $user, bool $remember)
     {
-        // "Remember me": Laravel's recaller cookie (backed by users.remember_token).
+        // "Remember me": Laravel's recaller cookie (backed by users.remember_token), kept for the number of days set in
+        // Settings > General (default 30; Laravel's own default would be 400 days).
+        Auth::guard()->setRememberDuration(60 * 24 * AppSetting::rememberDays());
         Auth::login($user, $remember);
         $request->session()->regenerate();
         // Quiet + no timestamp bump, so "Updated" on the user details only reflects real edits.
         $user->timestamps = false;
         $user->forceFill(['last_login_at' => now()])->saveQuietly();
         $user->timestamps = true;
-        \App\Support\LoginDevices::record($request, $user); // new device / network => alert (never throws)
+        LoginDevices::record($request, $user); // new device / network => alert (never throws)
 
         return redirect()->intended('/');
     }

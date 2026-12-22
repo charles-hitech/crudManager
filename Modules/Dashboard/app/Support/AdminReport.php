@@ -11,7 +11,7 @@ use Modules\Settings\Services\SensitiveColumnScanner;
 use Modules\Settings\Services\SystemMonitor;
 
 /**
- * Short summaries of the Security scan and the System Monitor for the SyncCare Agent (super admin only, checked in the
+ * Short summaries of the Security scan and the System Monitor for the Crud Manager Agent (super admin only, checked in the
  * controller). Numbers, statuses and project-relative file names only: no code excerpts, error text, hosts, users, keys.
  */
 class AdminReport

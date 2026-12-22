@@ -6,9 +6,9 @@
     <link rel="icon" type="image/png" sizes="64x64" href="{{ asset('favicon.png') }}?v=2">
     <link rel="shortcut icon" type="image/x-icon" href="{{ asset('favicon.ico') }}?v=2">
     <link rel="apple-touch-icon" href="{{ asset('apple-touch-icon.png') }}?v=2">
-    <title>@yield('title', 'ERPLY Integration') &mdash; ERPLY Integration</title>
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" rel="stylesheet">
+    <title>@yield('title', 'Crud Manager') &mdash; Crud Manager</title>
+    <link href="{{ asset('assets/vendor/ui/ui.css') }}?v=1" rel="stylesheet">
+    <link href="{{ asset('assets/vendor/ui/icons.css') }}?v=1" rel="stylesheet">
     <link href="{{ asset('assets/css/app.css') }}" rel="stylesheet">
     @stack('styles')
 </head>
@@ -18,7 +18,7 @@
     <div class="sidebar-brand">
         <div class="sidebar-brand-icon"><i class="bi bi-arrow-left-right"></i></div>
         <div class="sidebar-brand-text">
-            <span class="sidebar-brand-name">ERPLY Integration</span>
+            <span class="sidebar-brand-name">Crud Manager</span>
             <span class="sidebar-brand-sub">Integration Suite</span>
         </div>
         <button class="sidebar-collapse-btn d-none d-lg-block" id="sidebarCollapseBtn" aria-label="Toggle sidebar" title="Collapse sidebar">
@@ -154,7 +154,7 @@
     </main>
 
     <footer class="page-footer">
-        <span>ERPLY Integration &copy; {{ date('Y') }} RetailCare Australia</span>
+        <span>Crud Manager &copy; {{ date('Y') }}</span>
         <span class="footer-version">{{ \Modules\Settings\Models\AppSetting::version() }}</span>
     </footer>
 </div>
@@ -164,7 +164,7 @@
     <i class="bi bi-arrow-up"></i>
 </button>
 
-<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+<script src="{{ asset('assets/vendor/ui/ui.js') }}?v=1"></script>
 <script src="{{ asset('assets/js/app.js') }}"></script>
 <script>
 (function () {

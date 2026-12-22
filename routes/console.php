@@ -22,12 +22,8 @@ Artisan::command('inspire', function () {
 | Sync Schedule
 |--------------------------------------------------------------------------
 |
-| Ports the hand-tuned cPanel cron schedule in CRON_SCHEDULE.md exactly
-| — the minute offsets keep push commands from ever sharing a minute.
-| withoutOverlapping() replaces the legacy file-lock mechanism (each
-| command still also takes its own lock internally via RunsForAllModes,
-| matching the legacy's lock TTLs, in case this scheduler and a leftover
-| legacy cron ever run side by side during a cutover window).
+| Jobs configured in Settings -> Cron Jobs; the minute offsets keep jobs from sharing a minute.
+| withoutOverlapping() prevents a job from running twice at once.
 |
 */
 
@@ -47,7 +43,6 @@ foreach ($cronCompanyIds as $cid) {
     foreach ($as(fn () => CronJobs::jobs()) as $i => $job) {
         $name = $job['key'].'_c'.$cid;
         if (! empty($job['command'])) {
-            // Maintenance commands (log:clear, db:backup, security:scan) do not take --company.
             $event = Schedule::command($job['command'])->name($name);
         } else {
             $event = Schedule::call(fn () => $as(fn () => CronJobs::callUrl($job)))->name($name);
@@ -76,11 +71,11 @@ Schedule::call(function () {
     }
 })->everyMinute()->name('scheduler-heartbeat');
 
-// Login Security history older than 90 days is deleted.
-Schedule::call(fn () => \App\Support\LoginSecurityLog::prune())->daily()->name('login-security-prune');
-
 // SyncCare Agent as watchdog: while the agent is ON it checks system / security health and sends alerts nobody sent yet.
 Schedule::command('agent:watchdog')->everyMinute()->name('agent-watchdog')->withoutOverlapping(2);
+
+// Live updates: if the Reverb socket server stopped, start it again (one cheap local check per minute; off switch in Settings).
+Schedule::command('reverb:ensure')->everyMinute()->name('reverb-ensure')->withoutOverlapping(2);
 
 // Live System Monitor over Reverb: a ~55s loop started every minute; it idles unless a super admin has the page open.
 Schedule::command('monitor:broadcast --max-runtime=55')->everyMinute()->name('monitor-broadcast')->withoutOverlapping(2)->runInBackground();

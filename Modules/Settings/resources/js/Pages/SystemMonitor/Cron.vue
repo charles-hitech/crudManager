@@ -4,6 +4,7 @@ import MonitorLayout from '../../Components/MonitorLayout.vue';
 import MonitorPager from '../../Components/MonitorPager.vue';
 import MobileToolbar from '@/Components/MobileToolbar.vue';
 import MobilePanel from '@/Components/MobilePanel.vue';
+import { useCompactCards } from '@/composables/useCompactCards.js';
 
 const props = defineProps({
     monitor: Object,
@@ -46,7 +47,11 @@ const rows = computed(() => {
     return list;
 });
 const totalPages = computed(() => Math.max(1, Math.ceil(rows.value.length / perPage.value)));
-const paged = computed(() => rows.value.slice((page.value - 1) * perPage.value, page.value * perPage.value));
+const { compact: phone } = useCompactCards(); // phones: "Load more" instead of numbered pages
+const paged = computed(() => (phone.value
+    ? rows.value.slice(0, page.value * perPage.value)
+    : rows.value.slice((page.value - 1) * perPage.value, page.value * perPage.value)));
+const hasMore = computed(() => page.value * perPage.value < rows.value.length);
 const filtered = computed(() => !!(company.value || group.value || statusFilter.value || search.value.trim()));
 function resetFilters() {
     company.value = ''; group.value = ''; statusFilter.value = ''; search.value = ''; perPage.value = 10; page.value = 1;
@@ -83,7 +88,7 @@ const toggleOrder = () => { order.value = order.value === 'oldest' ? '' : 'oldes
         </MobilePanel>
         <div class="card mon-card"><div class="card-body">
             <div class="table-responsive">
-                <table class="table table-sm table-hover align-middle mb-0 mon-table">
+                <table class="table table-sm table-hover align-middle mb-0 mon-table mon-cron">
                     <thead>
                         <tr>
                             <th>Company</th><th>Group</th><th>Function</th><th>Schedule</th><th>Status</th>
@@ -95,17 +100,41 @@ const toggleOrder = () => { order.value = order.value === 'oldest' ? '' : 'oldes
                     </thead>
                     <tbody>
                         <tr v-for="j in paged" :key="j.company + j.key" :class="{ 'text-muted': !j.last_at }">
-                            <td>{{ j.company }}</td><td>{{ j.group }}</td><td class="fw-medium">{{ j.label }}</td><td>{{ j.schedule }}</td>
-                            <td><span class="badge rounded-pill fw-medium" :class="status(j).cls">{{ status(j).text }}</span></td>
-                            <td>{{ j.last_at ?? '—' }} <span v-if="j.ago" class="text-muted small">({{ j.ago }})</span><div v-if="j.note" :class="['small', j.skipped ? 'text-warning' : 'text-muted']">{{ j.skipped ? 'Skipped: ' : '' }}{{ j.note }}</div></td>
-                            <td class="text-end">{{ j.seconds != null ? j.seconds + ' s' : '—' }}</td>
-                            <td>{{ j.via ?? '—' }}</td>
+                            <td class="cj-co">{{ j.company }}</td><td class="cj-grp">{{ j.group }}</td><td class="fw-medium cj-fn">{{ j.label }}</td><td class="cj-sch">{{ j.schedule }}</td>
+                            <td class="cj-st"><span class="badge rounded-pill fw-medium" :class="status(j).cls">{{ status(j).text }}</span></td>
+                            <td class="cj-last">{{ j.last_at ?? '—' }} <span v-if="j.ago" class="text-muted small">({{ j.ago }})</span><div v-if="j.note" :class="['small', j.skipped ? 'text-warning' : 'text-muted']">{{ j.skipped ? 'Skipped: ' : '' }}{{ j.note }}</div></td>
+                            <td class="text-end cj-dur">{{ j.seconds != null ? j.seconds + ' s' : '—' }}</td>
+                            <td class="cj-via">{{ j.via ?? '—' }}</td>
                         </tr>
                         <tr v-if="!rows.length"><td colspan="8" class="text-center text-muted py-3">Nothing to show.</td></tr>
                     </tbody>
                 </table>
             </div>
-            <MonitorPager :page="page" :total-pages="totalPages" :total="rows.length" @go="page = $event" />
+            <div v-if="phone" class="mon-more text-center mt-3">
+                <button v-if="hasMore" type="button" class="btn w-100" @click="page++">Load more <small class="opacity-75">({{ paged.length }} of {{ rows.length }})</small></button>
+                <small v-else-if="rows.length" class="text-muted">All {{ rows.length }} loaded</small>
+            </div>
+            <MonitorPager v-else :page="page" :total-pages="totalPages" :total="rows.length" @go="page = $event" />
         </div></div>
     </MonitorLayout>
 </template>
+
+<style>
+/* Phones: each job = title + status, company/group line, then schedule, last run, duration, via */
+@media (max-width: 767.98px) {
+    .page-content table.mon-cron:has(> thead):not(.table-keep):not(.modal *) > tbody > tr:not(:has(> td[colspan])) { display: grid !important; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 12px; row-gap: 6px; padding: 10px 12px; align-items: start; }
+    .page-content table.mon-cron:has(> thead):not(.table-keep):not(.modal *) > tbody > tr > td { display: block !important; padding: 0 !important; border: 0 !important; text-align: left !important; font-size: .82rem; font-weight: 500; box-shadow: none !important; background: transparent !important; }
+    .page-content table.mon-cron:has(> thead):not(.table-keep):not(.modal *) > tbody > tr > td.cj-fn { grid-column: 1; grid-row: 1; font-size: .92rem; font-weight: 700; }
+    .page-content table.mon-cron:has(> thead):not(.table-keep):not(.modal *) > tbody > tr > td.cj-fn::before, .page-content table.mon-cron:has(> thead):not(.table-keep):not(.modal *) > tbody > tr > td.cj-co::before, .page-content table.mon-cron:has(> thead):not(.table-keep):not(.modal *) > tbody > tr > td.cj-grp::before, .page-content table.mon-cron:has(> thead):not(.table-keep):not(.modal *) > tbody > tr > td.cj-st::before { display: none !important; content: none !important; }
+    .page-content table.mon-cron:has(> thead):not(.table-keep):not(.modal *) > tbody > tr > td.cj-st { grid-column: 2; grid-row: 1; justify-self: end; }
+    .page-content table.mon-cron:has(> thead):not(.table-keep):not(.modal *) > tbody > tr > td.cj-co { grid-column: 1; grid-row: 2; font-size: .74rem; color: #64748b; }
+    .page-content table.mon-cron:has(> thead):not(.table-keep):not(.modal *) > tbody > tr > td.cj-grp { grid-column: 2; grid-row: 2; font-size: .74rem; color: #64748b; justify-self: end; text-align: right !important; }
+    .page-content table.mon-cron:has(> thead):not(.table-keep):not(.modal *) > tbody > tr > td.cj-sch { grid-column: 1; grid-row: 3; }
+    .page-content table.mon-cron:has(> thead):not(.table-keep):not(.modal *) > tbody > tr > td.cj-last { grid-column: 2; grid-row: 3; }
+    .page-content table.mon-cron:has(> thead):not(.table-keep):not(.modal *) > tbody > tr > td.cj-dur { grid-column: 1; grid-row: 4; }
+    .page-content table.mon-cron:has(> thead):not(.table-keep):not(.modal *) > tbody > tr > td.cj-via { grid-column: 2; grid-row: 4; }
+    .page-content table.mon-cron:has(> thead):not(.table-keep):not(.modal *) > tbody > tr > td[data-label]:not(.cj-fn):not(.cj-co):not(.cj-grp):not(.cj-st)::before { display: block !important; content: attr(data-label) !important; font-size: .6rem; font-weight: 600; color: #64748b; margin-bottom: 1px; max-width: none; flex: none; text-transform: none; letter-spacing: 0; }
+    .page-content table.mon-cron:has(> thead):not(.table-keep):not(.modal *) > tbody > tr > td[data-empty] { display: none !important; }
+    .mon-more .btn { border-radius: 12px; height: 42px; font-size: .86rem; font-weight: 600; border: 1px solid rgba(var(--accent-rgb, 5,150,105), .45); background: rgba(var(--accent-rgb, 5,150,105), .08); color: var(--accent-dark, #047857); }
+}
+</style>

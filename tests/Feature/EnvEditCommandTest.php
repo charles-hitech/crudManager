@@ -32,7 +32,7 @@ class EnvEditCommandTest extends TestCase
     private function encrypted(string $name): string
     {
         $path = $this->dir.DIRECTORY_SEPARATOR.$name;
-        file_put_contents($path, EnvEditor::encrypt("APP_NAME=Erply\n", $this->keyA));
+        file_put_contents($path, EnvEditor::encrypt("APP_NAME=Crud\n", $this->keyA));
 
         return $path;
     }

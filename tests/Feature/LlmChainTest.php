@@ -3,8 +3,10 @@
 namespace Tests\Feature;
 
 use App\Support\Llm\LlmChain;
+use GuzzleHttp\Promise\PromiseInterface;
 use Illuminate\Support\Facades\Http;
 use Modules\Core\Services\ActivityLogger;
+use Modules\Settings\Http\Controllers\AiAdminController;
 use Tests\TestCase;
 
 /** Priority order, automatic switch on a free-limit error, rest period and recovery. */
@@ -38,7 +40,7 @@ class LlmChainTest extends TestCase
         ];
     }
 
-    private function ok(string $text): \GuzzleHttp\Promise\PromiseInterface
+    private function ok(string $text): PromiseInterface
     {
         return Http::response(['choices' => [['message' => ['content' => $text]]]]);
     }
@@ -121,7 +123,7 @@ class LlmChainTest extends TestCase
     {
         $e = fn (string $p, string $key = 'enc', bool $on = true) => ['provider' => $p, 'model' => '', 'key_enc' => $key, 'enabled' => $on];
         $stored = [$e('gemini'), $e('groq')];
-        $f = fn (array $new, bool $was = true, bool $now = true) => \Modules\Settings\Http\Controllers\AiAdminController::sensitiveChanges($stored, $new, $was, $now);
+        $f = fn (array $new, bool $was = true, bool $now = true) => AiAdminController::sensitiveChanges($stored, $new, $was, $now);
 
         $this->assertSame([], $f([$e('groq'), $e('gemini')]), 'reordering is free');
         $this->assertSame([], $f([$e('gemini', 'new-enc'), $e('groq'), $e('openai', 'k')]), 'a new key and adding a service are free');

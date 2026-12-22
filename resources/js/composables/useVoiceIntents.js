@@ -12,11 +12,11 @@ const CRON_OFF = /\b(off|disabled|disable|stopped|paused|inactive|not running|tu
 const CRON_ON = /\b(active|running|on|enabled|working|turned on|switched on)\b/;
 const ASKING = /\b(which|what|whats|list|show|why|how many|any|are|is|tell|read|status|have|there|do we|set)\b/;
 const CONDITION_WORDS = /\b(conditions?|filters?)\b/;
-const CONDITION_CONTEXT = /\b(push|pull|pushes|pulls|pushing|pulling|shopify|erply|sync|which|what|whats|list|show|any|how many|tell|read|have|set)\b/;
+const CONDITION_CONTEXT = /\b(push|pull|pushes|pulls|pushing|pulling|sync|which|what|whats|list|show|any|how many|tell|read|have|set)\b/;
 
 // "How does X work": an explanation question about a setting or process (not a status question like "which cron jobs are off").
 const HOW_WORKS = /\b(how (does|do|did|to)|explain|works?|working of|process of|the process)\b/;
-const GUIDE_TOPICS = /\b(security|secure|two factor|2fa|authenticator|master pin|pin|ip restriction|ip whitelist|whitelist|rate limits?|throttle|login limits?|login security|encryption|encrypt|data protection|scan|backup|backups|features?|settings?|realtime|socket|live updates?|voice agent|push|pull|erply pull|shopify push|cron|cron jobs?|scheduler|conditions?|sync records?|sync history)\b/;
+const GUIDE_TOPICS = /\b(security|secure|two factor|2fa|authenticator|master pin|pin|ip restriction|ip whitelist|whitelist|rate limits?|throttle|login limits?|login security|encryption|encrypt|data protection|scan|backup|backups|features?|settings?|realtime|socket|live updates?|voice agent|push|pull|cron|cron jobs?|scheduler|conditions?|sync records?|sync history)\b/;
 
 // Summary questions about the Security scan / System Monitor (a bare "security" or "system monitor" is still the menu name).
 const SUMMARY_WORDS = /\b(summary|summari[sz]e|status|health|healthy|report|result|results|overview|findings?|alerts?|threats?|vulnerabilit(y|ies)|safe|secure|ok|okay|problems?|issues?|check|how is|how s)\b/;
@@ -48,7 +48,6 @@ export function detectIntent(text) {
     if (MONITOR_WORDS.test(q) && (SUMMARY_WORDS.test(q) || /\bhow is\b/.test(q))) return 'monitor';
 
     if (CRON_WORDS.test(q) && (CRON_OFF.test(q) || CRON_ON.test(q) || ASKING.test(q))) return 'cron';
-    if (CONDITION_WORDS.test(q) && CONDITION_CONTEXT.test(q)) return 'conditions';
     if (/\b(company wise|companywise|by company|per company|each company|all companies|every company|company report|companies report)\b/.test(q)) return 'companies';
     if (/\b(project overview|overview|whole project|entire project|full project|everything|whole system|how is the system|system status|project summary|project status)\b/.test(q)) return 'overview';
     if (/\b(daily|today s|todays|today summary|summary of today|daily summary|daily report|day summary)\b/.test(q) || /^today\b/.test(q)) return 'daily';
@@ -63,7 +62,7 @@ export function detectIntent(text) {
     return null;
 }
 
-/** Query params for the cron / conditions questions: "cron jobs that are off" -> {state:'off'}, "erply pull conditions" -> {kind:'pull', source:'erply'}. */
+/** Query params for the cron / conditions questions: "cron jobs that are off" -> {state:'off'}. */
 export function phraseParams(intent, text) {
     const q = normalize(text);
     if (intent === 'cron') return CRON_OFF.test(q) ? { state: 'off' } : CRON_ON.test(q) ? { state: 'active' } : {};
@@ -72,9 +71,6 @@ export function phraseParams(intent, text) {
         const pull = /\b(pull|pulls|pulling|pulled)\b/.test(q);
         const push = /\b(push|pushes|pushing|pushed)\b/.test(q);
         if (pull !== push) out.kind = pull ? 'pull' : 'push';
-        const shop = /\bshopify\b/.test(q);
-        const erp = /\berply\b/.test(q);
-        if (shop !== erp) out.source = shop ? 'shopify' : 'erply';
 
         return out;
     }
@@ -129,10 +125,6 @@ export function overviewReport(d) {
     const sel = d.selected;
     const rows = [];
     rows.push({ k: 'Company', v: `${d.company ?? 'Current company'} (${d.mode} mode)` });
-    const conn = [];
-    if (d.connections.erply !== null) conn.push(`ERPLY ${d.connections.erply ? 'connected' : 'not connected'}`);
-    if (d.connections.shopify !== null) conn.push(`Shopify ${d.connections.shopify ? 'connected' : 'not connected'}`);
-    if (conn.length) rows.push({ k: 'Connections', v: conn.join(' · '), tone: Object.values(d.connections).includes(false) ? 'warn' : 'ok' });
     if (sel) {
         rows.push({ k: 'Period', v: sel.filter.label });
         rows.push({ k: 'Runs', v: `${counts(sel.now)} · ${pct(sel.now.success, sel.now.total)}% success`, tone: tone(sel.now) });
@@ -147,14 +139,6 @@ export function overviewReport(d) {
     rows.push({ k: 'Last sync', v: ago(d.lastSyncAt) });
     if (d.topError) rows.push({ k: 'Top error today', v: `${cap(d.topError.entity)}: ${d.topError.message || 'no message'} (${d.topError.count}x)`, tone: 'bad' });
 
-    let shopifyLine = null;
-    if (d.shopify) {
-        const t = d.shopify.totals;
-        rows.push({ k: 'Shopify push', v: `${t.synced} synced · ${t.pending} pending · ${t.failed} failed of ${t.total}`, tone: t.failed ? 'bad' : t.pending ? 'warn' : 'ok' });
-        const attention = d.shopify.entities.filter((e) => e.failed || e.pending).slice(0, 4);
-        if (attention.length) rows.push({ k: 'Needs attention', v: attention.map((e) => `${e.label} ${e.failed ? e.failed + ' failed' : ''}${e.failed && e.pending ? ', ' : ''}${e.pending ? e.pending + ' pending' : ''}`).join(' · '), tone: 'warn' });
-        shopifyLine = t.failed || t.pending ? `Shopify has ${t.pending} pending and ${t.failed} failed.` : 'Shopify push is up to date.';
-    }
     rows.push({ k: 'Cron jobs', v: d.cron.count ? `${plural(d.cron.count, 'job')} failing: ${d.cron.jobs.slice(0, 3).join(', ')}` : 'All running fine', tone: d.cron.count ? 'bad' : 'ok' });
 
     let speech = `Overview for ${d.company ?? 'your company'}. `;
@@ -164,7 +148,6 @@ export function overviewReport(d) {
         speech += d.today.total ? `Today there were ${plural(d.today.total, 'sync run')}, ${d.today.failed} failed. ` : 'No syncs have run today. ';
         speech += `Over the last 7 days the success rate was ${pct(d.week.success, d.week.total)} percent. `;
     }
-    if (shopifyLine) speech += `${shopifyLine} `;
     speech += d.cron.count ? `${plural(d.cron.count, 'cron job')} ${d.cron.count === 1 ? 'needs' : 'need'} attention.` : 'All cron jobs are fine.';
 
     return { card: { title: 'Project overview', mode: d.mode, filter: filterOf('overview', sel?.filter), rows }, speech: speech + demoNote(d) };
@@ -183,10 +166,6 @@ export function dailyReport(d) {
     ];
     if (n.pending) rows.push({ k: 'Pending', v: String(n.pending), tone: 'warn' });
     if (n.retried) rows.push({ k: 'Retried', v: String(n.retried), tone: 'warn' });
-    if (d.modules.erply.total || d.modules.shopify.total) {
-        rows.push({ k: 'ERPLY', v: `${d.modules.erply.total} runs · ${d.modules.erply.failed} failed`, tone: d.modules.erply.failed ? 'bad' : '' });
-        rows.push({ k: 'Shopify', v: `${d.modules.shopify.total} runs · ${d.modules.shopify.failed} failed`, tone: d.modules.shopify.failed ? 'bad' : '' });
-    }
     if (d.entities.length) rows.push({ k: 'Busiest entities', v: d.entities.slice(0, 4).map((e) => `${cap(e.entity)} ${e.total}`).join(' · ') });
     d.topErrors.forEach((e, i) => rows.push({ k: i === 0 ? 'Top errors' : '', v: `${cap(e.entity)}: ${e.message || 'no message'} (${e.count}x)`, tone: 'bad' }));
     if (d.busiest) rows.push({ k: 'Busiest hour', v: `${d.busiest.title} (${d.busiest.total})` });
@@ -205,9 +184,9 @@ export function dailyReport(d) {
 }
 
 export function companiesReport(d) {
-    const head = ['Company', 'Runs', 'Failed', 'Rate', 'ERPLY', 'Shopify'];
+    const head = ['Company', 'Runs', 'Failed', 'Rate'];
     const table = d.rows.map((r) => ({
-        cells: [r.name, r.all.total, r.all.failed, r.all.total ? pct(r.all.success, r.all.total) + '%' : '–', r.erply.total, r.shopify.total],
+        cells: [r.name, r.all.total, r.all.failed, r.all.total ? pct(r.all.success, r.all.total) + '%' : '–'],
         tone: r.error ? 'warn' : r.all.failed ? 'bad' : '',
     }));
     const t = d.totals;
@@ -229,7 +208,7 @@ export function companiesReport(d) {
 }
 
 /** Analytics sentence from /voice/analytics (same numbers as the Analytics Report page). */
-const MODULE_NAME = { erply: 'ERPLY', shopify: 'Shopify' };
+const MODULE_NAME = {};
 export function analyticsReport(d) {
     const forModule = d.module === 'all' ? '' : ` for ${MODULE_NAME[d.module]}`;
     const n = d.now;
@@ -239,7 +218,6 @@ export function analyticsReport(d) {
         { k: 'Success rate', v: `${pct(n.success, n.total)}%`, tone: n.total && pct(n.success, n.total) < 90 ? 'warn' : 'ok' },
     ];
     if (d.previous.total) rows.push({ k: 'Vs previous period', v: `${d.previous.total} runs (${change(n.total, d.previous.total)})` });
-    if (d.modules) rows.push({ k: 'By module', v: `ERPLY ${d.modules.erply.total} · Shopify ${d.modules.shopify.total}` });
     if (n.pending) rows.push({ k: 'Pending', v: String(n.pending), tone: 'warn' });
     if (d.topError) rows.push({ k: 'Top error', v: `${cap(d.topError.entity)}: ${d.topError.message || 'no message'} (${d.topError.count}x)`, tone: 'bad' });
     if (d.busiest) rows.push({ k: 'Busiest', v: d.busiest.title });
@@ -261,8 +239,7 @@ export function analyticsReport(d) {
 export function menuReport(d) {
     const m = d.menu;
     const s = d.sync;
-    const sh = d.shopify;
-    if (!s && !sh) return { card: null, speech: '' };
+    if (!s) return { card: null, speech: '' };
 
     const f = d.filter;
     const rows = [{ k: 'Menu', v: `${m.label} · ${m.section}` }, { k: 'Period', v: upper(f.label) }];
@@ -285,14 +262,6 @@ export function menuReport(d) {
         if (s.topFailures.length) speech += `The main issue is in ${label(s.topFailures[0].entity)}, ${plural(s.topFailures[0].count, 'failure')}. `;
         else if (n.total) speech += 'No failures. ';
         if (s.lastSyncAt) speech += `Last sync ${ago(s.lastSyncAt)}. `;
-    }
-    if (sh) {
-        const t = sh.totals;
-        rows.push({ k: sh.label, v: `${t.synced} synced · ${t.pending} pending · ${t.failed} failed of ${t.total}`, tone: t.failed ? 'bad' : t.pending ? 'warn' : 'ok' });
-        if (sh.attention.length) rows.push({ k: 'Needs attention', v: sh.attention.map((e) => `${e.label} ${e.failed} failed, ${e.pending} pending`).join(' · '), tone: 'warn' });
-        if (t.failed) rows.push({ k: '', v: `Open ${m.label} to see the failed records.`, tone: '' });
-        speech += s ? '' : ': ';
-        speech += t.failed || t.pending ? `${t.pending} pending and ${t.failed} failed of ${t.total}. ` : (t.total ? 'Up to date. ' : 'nothing to push. ');
     }
 
     return { card: { title: `${m.label} sync summary`, mode: d.mode, filter: filterOf('menu', { ...f, key: m.key }), rows }, speech: speech.trim() + demoNote(d) };
@@ -626,7 +595,7 @@ const ruleText = (r) => `${label(r.field)} ${OPERATOR_WORDS[r.operator] ?? r.ope
 /** Push / pull conditions from /voice/conditions. */
 export function conditionsReport(d) {
     const kindText = d.kind === 'push' ? 'push ' : d.kind === 'pull' ? 'pull ' : '';
-    const source = d.source === 'shopify' ? ' for Shopify' : d.source === 'erply' ? ' for ERPLY' : '';
+    const source = '';
     const title = kindText ? `${upper(kindText)}conditions` : 'Push and pull conditions';
     if (!d.available) return { card: { title, mode: d.mode, rows: [{ k: 'Status', v: 'Push and pull conditions are not set up yet.', tone: 'warn' }] }, speech: 'Push and pull conditions are not set up yet.' };
     if (!d.entities.length) return { card: { title, mode: d.mode, rows: [{ k: 'Status', v: `No ${kindText}conditions are available${source}.`, tone: '' }] }, speech: `There are no ${kindText}conditions available${source} for this company.` };

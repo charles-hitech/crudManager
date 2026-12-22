@@ -7,6 +7,7 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Modules\Core\Services\ActivityLogger;
 use Modules\Settings\Models\AppSetting;
+use Modules\Settings\Services\BackupManager;
 
 /**
  * The SyncCare Agent as a watchdog. While the agent is ON it looks for system / security trouble by itself and, when an
@@ -154,7 +155,7 @@ final class AgentWatchdog
 
     private static function backup(): array
     {
-        $last = \Modules\Settings\Services\BackupManager::list()[0]['created_at'] ?? null;
+        $last = BackupManager::list()[0]['created_at'] ?? null;
         if ($last === null || Carbon::parse($last)->gt(now()->subHours(36))) {
             return [];
         }

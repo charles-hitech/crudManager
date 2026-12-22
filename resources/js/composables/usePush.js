@@ -36,7 +36,7 @@ if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
         if (e.data?.type !== 'push-received') return;
         push.lastReceived = Date.now();
         if (!document.hidden && e.data.level && navigator.vibrate) navigator.vibrate({ critical: [600, 200, 600, 200, 600], high: [400, 150, 400] }[e.data.level] || [150]);
-        if (e.data.sound && !document.hidden) playSound(e.data.sound); // the tab is open: play the tone chosen in Settings (a hidden tab keeps the system sound)
+        if (e.data.sound && !document.hidden) playSound(e.data.sound, e.data.soundUrl); // the tab is open: play the tone chosen in Settings (a hidden tab keeps the system sound)
     });
 }
 

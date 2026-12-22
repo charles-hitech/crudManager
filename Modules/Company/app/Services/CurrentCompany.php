@@ -4,6 +4,7 @@ namespace Modules\Company\Services;
 
 use App\Models\User;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Modules\Company\Models\Company;
 use Modules\Core\Tenancy\TenantManager;
@@ -220,7 +221,7 @@ class CurrentCompany
             // being dropped and refilled while it runs. Freezes everything (central restore) or the listed companies only.
             $freeze = null;
             try {
-                $f = \Illuminate\Support\Facades\Cache::get('db_restore_freeze');
+                $f = Cache::get('db_restore_freeze');
                 $freeze = is_array($f) ? $f : null;
             } catch (\Throwable) {
             }

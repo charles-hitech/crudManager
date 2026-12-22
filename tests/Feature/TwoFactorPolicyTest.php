@@ -6,6 +6,7 @@ use App\Http\Middleware\EnforceTwoFactor;
 use App\Models\User;
 use Illuminate\Http\Request;
 use Modules\Settings\Models\AppSetting;
+use Symfony\Component\HttpFoundation\Response;
 use Tests\TestCase;
 
 /** Company-wide "require two-factor" + the per-user policy (default / exempt / off). */
@@ -46,7 +47,7 @@ class TwoFactorPolicyTest extends TestCase
         return $u;
     }
 
-    private function pass(User $u, string $path, bool $json = false): \Symfony\Component\HttpFoundation\Response
+    private function pass(User $u, string $path, bool $json = false): Response
     {
         $req = Request::create($path, 'GET', [], [], [], $json ? ['HTTP_ACCEPT' => 'application/json'] : []);
         $req->setUserResolver(fn () => $u);

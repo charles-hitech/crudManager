@@ -36,7 +36,7 @@ const pages = ref({ integrity: 1, code: 1, sast: 1, packages: 1, database: 1, we
 const sel = ref([]); // ids of ticked findings
 const isSel = (id) => sel.value.includes(id);
 const toggle = (id) => { sel.value = isSel(id) ? sel.value.filter((x) => x !== id) : [...sel.value, id]; };
-const help = ref(true);
+const help = ref(false);
 
 const SEV = {
     critical: { cls: 'text-bg-danger', rank: 4 },
@@ -186,7 +186,7 @@ onBeforeUnmount(() => { stopped = true; clearInterval(t); });
 </script>
 
 <template>
-    <MonitorLayout active="security" :standalone="standalone" subtitle="Looks for changed critical files, suspicious (webshell-like) code and weak configuration. Runs from Cron Jobs and on demand." :monitor="monitor" :auto-refresh="false" :refresh-seconds="refreshSeconds">
+    <MonitorLayout active="security" :standalone="standalone" subtitle="Checks for changed files, suspicious code and weak settings. Runs every 6 hours and on demand." :monitor="monitor" :auto-refresh="false" :refresh-seconds="refreshSeconds">
         <div v-if="!canManage" class="alert alert-secondary">Only a system super admin can see and run the security scan.</div>
         <template v-else>
             <!-- Status + actions -->
@@ -204,7 +204,7 @@ onBeforeUnmount(() => { stopped = true; clearInterval(t); });
                             <button class="btn btn-outline-secondary" :disabled="scanning || !data.can_accept || !!busy" @click="acceptBaseline" :title="data.can_accept ? 'Trust the files as they are now (master password)' : 'Run Scan now first, then accept the result as trusted'"><i class="bi bi-patch-check me-1"></i>Accept as baseline</button>
                         </div>
                     </div>
-                    <div v-if="!scanning && !msg" class="small text-muted mt-2">1) <strong>Scan now</strong> to check files · 2) if the result is clean, <strong>Accept as baseline</strong> so future changes are detected.</div>
+                    <div v-if="!scanning && !msg" class="small text-muted mt-2"><strong>Scan now</strong>, then <strong>Accept as baseline</strong> if clean.</div>
                     <div v-if="scanning" class="progress mt-3" style="height: 6px"><div class="progress-bar progress-bar-striped progress-bar-animated" :style="{ width: Math.max(5, progress) + '%' }"></div></div>
                     <div v-if="last && !scanning" class="alert mt-3 mb-0 py-2" :class="'alert-' + (st.cls === 'secondary' ? 'light' : st.cls)"><strong>{{ headline }}</strong></div>
                     <div v-if="msg" class="small text-success mt-2"><i class="bi bi-check-circle me-1"></i>{{ msg }}</div>
@@ -233,18 +233,17 @@ onBeforeUnmount(() => { stopped = true; clearInterval(t); });
                     </div>
                     <div v-show="help" class="row g-3 mb-3">
                         <div class="col-md-6"><div class="fw-semibold"><i class="bi bi-search me-1"></i>Scan now</div>
-                            <div class="text-muted">Checks the whole project right now: (1) important files (code, routes, config, composer files, public/index.php) against the trusted baseline, (2) webshell-like or hidden PHP code, PHP files in storage/public, (3) weak settings (debug on, http, open permissions, exposed .env/.sql files). It only reads files; it never changes or deletes anything. It also runs by itself from Cron Jobs every 6 hours.</div></div>
+                            <div class="text-muted">Checks files against the baseline, hidden PHP code and weak settings. Read-only. Runs every 6 hours.</div></div>
                         <div class="col-md-6"><div class="fw-semibold"><i class="bi bi-patch-check me-1"></i>Accept as baseline</div>
-                            <div class="text-muted">Tells the system "the files are exactly as they should be right now". It saves a signed fingerprint of every tracked file. After that, any file that is changed, added or deleted shows up as a <strong>high</strong> alert (a possible hack). Press it only when you are sure the code is clean (first time, and after each deploy/update). Needs your master password and is written to the activity log.</div></div>
+                            <div class="text-muted">Marks today's files as correct. Any later change shows as a <strong>high</strong> alert. Use it when the code is clean. Needs master password.</div></div>
                     </div>
-                    <div v-show="help" class="alert alert-light border small mb-3"><strong>After a git pull / deploy:</strong> changed files are reported as "High" because the server cannot tell your update from an attacker's edit. Check the list is only what you deployed, then press <em>Accept as baseline</em> (or run <code>php artisan security:baseline</code> at the end of your deploy script). Anything that changes <em>without</em> a deploy is the real alert. Build files in <code>public/build</code> are not tracked one by one (their names change on every build).</div>
+                    <div v-show="help" class="alert alert-light border small mb-3"><strong>After a deploy:</strong> changes show as "High". Check them, then <em>Accept as baseline</em>.</div>
                     <div class="mon-row"><span>Baseline</span>
                         <strong v-if="baseline.state === 'ok'">{{ baseline.files }} files trusted · accepted {{ when(baseline.created_at) }} by {{ baseline.created_by ?? '-' }}</strong>
                         <strong v-else-if="baseline.state === 'tampered'" class="text-danger">Baseline file was edited outside this tool</strong>
-                        <strong v-else class="text-warning">None yet: review the findings, then press "Accept as baseline"</strong>
+                        <strong v-else class="text-warning">None yet: review the findings, then Accept as baseline</strong>
                     </div>
-                    <div class="text-muted pt-1">Accept a new baseline after every deploy or update; until then changed files are reported as high findings.</div>
-                </div>
+                    </div>
             </div>
 
             <MobilePanel kind="filters">
@@ -330,3 +329,24 @@ onBeforeUnmount(() => { stopped = true; clearInterval(t); });
         </div>
     </MonitorLayout>
 </template>
+
+<style>
+/* Phones: slim status card, 5 severity counters in one row, short buttons */
+@media (max-width: 767.98px) {
+    .mon-page .card.mon-card > .card-body > .d-flex.flex-wrap.align-items-center.gap-3 { gap: 10px !important; }
+    .mon-page .card.mon-card > .card-body > .d-flex > .d-flex.gap-2.flex-wrap { width: 100%; }
+    .mon-page .card.mon-card > .card-body > .d-flex > .d-flex.gap-2.flex-wrap .btn { flex: 1 1 0; height: 34px; padding: 0 10px; font-size: .78rem; border-radius: 10px; }
+    .mon-page .card.mon-card > .card-body > .d-flex > .fs-1 { font-size: 1.8rem !important; }
+    .mon-page .row.g-2.mb-3 > .col-6.col-md { flex: 1 1 0; width: auto; min-width: 0; padding-left: 3px; padding-right: 3px; }
+    .mon-page .row.g-2.mb-3 .mon-tile { padding: 6px 2px; font-size: .62rem; }
+    .mon-page .row.g-2.mb-3 .mon-tile strong { font-size: 1rem; }
+}
+</style>
+
+<style>
+@media (max-width: 767.98px) {
+    .mon-page .mon-row { flex-wrap: wrap; row-gap: 2px; }
+    .mon-page .mon-row > span { flex: none; white-space: nowrap; }
+    .mon-page .mon-row > strong { flex: 1 1 100%; text-align: left; font-size: .78rem; font-weight: 600; }
+}
+</style>

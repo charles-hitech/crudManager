@@ -15,7 +15,7 @@ class EnvEditorTest extends TestCase
     public function test_round_trip_matches_what_env_encrypt_and_decrypt_do(): void
     {
         $key = $this->key();
-        $plain = "APP_NAME=Erply\nDB_PASSWORD=\"s3cr et\"\n";
+        $plain = "APP_NAME=Crud\nDB_PASSWORD=\"s3cr et\"\n";
 
         $payload = EnvEditor::encrypt($plain, $key);
 

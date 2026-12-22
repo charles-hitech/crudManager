@@ -69,23 +69,25 @@ class UiMigratorTest extends TestCase
         $this->assertSame(5, UiMigrator::state()['minutes'], 'the legacy field is the Migrations lock');
         $this->assertSame(['migrations', 'tools'], array_keys(UiMigrator::state()['locks']));
     }
+
     public function test_an_unknown_lock_is_refused(): void
     {
         $this->expectException(\InvalidArgumentException::class);
         UiMigrator::effective('nope');
     }
+
     public function test_adding_a_column_or_index_is_not_destructive(): void
     {
         $src = <<<'PHP'
         return new class extends Migration {
             public function up(): void {
-                Schema::table('erply_brands', function (Blueprint $t) {
+                Schema::table('brands', function (Blueprint $t) {
                     $t->string('note')->nullable();
-                    $t->index('erply_brand_name');
+                    $t->index('brand_name');
                 });
             }
             public function down(): void {
-                Schema::table('erply_brands', fn ($t) => $t->dropColumn('note'));
+                Schema::table('brands', fn ($t) => $t->dropColumn('note'));
             }
         };
         PHP;

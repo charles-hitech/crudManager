@@ -5,9 +5,11 @@ namespace App\Support;
 use Cron\CronExpression;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
+use Modules\Company\Services\CurrentCompany;
 use Modules\Core\Services\ActivityLogger;
 use Modules\Core\Support\CompanyDB;
 use Modules\Settings\Models\AppSetting;
@@ -40,12 +42,23 @@ class CronJobs
 
     /**
      * Jobs to LIST (Cron Jobs tab, Workflow, error bell). Original array keys are kept (nextRun() staggers by position in jobs()).
+     * The scheduler and validation keep using jobs().
      *
      * @return array<int, array>
      */
     public static function visibleJobs(): array
     {
         return self::jobs();
+    }
+
+    /**
+     * Built-in jobs that would do nothing right now, so they are neither listed nor run. None are defined any more.
+     *
+     * @return list<string>
+     */
+    public static function idleJobKeys(): array
+    {
+        return [];
     }
 
     /** Group (parent) a custom job is listed under; blank falls back to "Custom". */
@@ -201,16 +214,25 @@ class CronJobs
         $seconds = isset(self::$started[$job['key']]) ? microtime(true) - self::$started[$job['key']] : 0.0;
         $startedAt = isset(self::$started[$job['key']]) ? Carbon::createFromTimestamp((int) self::$started[$job['key']]) : now()->subMinutes(5);
         unset(self::$started[$job['key']]);
-        $error = $ok ? null : (self::$urlErrors[$job['key']] ?? self::latestCronError($startedAt) ?? 'Job exited with a failure (no error detail was logged).');
-        self::record($job["key"], $ok, $seconds, "scheduler", $error, $job, $ok ? self::latestCronNote($job, $startedAt) : null);
+        $error = $ok ? null : (self::$urlErrors[$job['key']] ?? self::latestCronError($startedAt, $job) ?? 'Job exited with a failure (no error detail was logged).');
+        self::record($job['key'], $ok, $seconds, 'scheduler', $error, $job, $ok ? self::latestCronNote($job, $startedAt) : null);
     }
 
-    /** Newest "error" activity-log line in the cron category since the job started. */
-    private static function latestCronError(Carbon $since): ?string
+    /**
+     * Newest "error" activity-log line in the cron category since the job started, for THIS job's command only.
+     * Jobs run side by side, so without the command filter one job showed another job's error (the Recipes job
+     * displayed the Stock job's "No synced products found").
+     */
+    private static function latestCronError(Carbon $since, array $job = []): ?string
     {
         try {
-            return CompanyDB::table('activity_log')->where('level', 'error')->where('category', 'cron')
-                ->where('created_at', '>=', $since)->orderByDesc('id')->value('message');
+            $q = CompanyDB::table('activity_log')->where('level', 'error')->where('category', 'cron')
+                ->where('created_at', '>=', $since);
+            if (! empty($job['command'])) {
+                $q->where('context->command', $job['command']);
+            }
+
+            return $q->orderByDesc('id')->value('message');
         } catch (\Throwable) {
             return null;
         }
@@ -229,7 +251,7 @@ class CronJobs
         }
         try {
             $row = CompanyDB::table('activity_log')->where('category', 'cron')->where('created_at', '>=', now()->subMinutes(10))
-                ->where("context->command", $job["command"])->orderByDesc('id')->first(['message', 'context', 'created_at']);
+                ->where('context->command', $job['command'])->orderByDesc('id')->first(['message', 'context', 'created_at']);
             if (! $row) {
                 return null;
             }
@@ -253,7 +275,7 @@ class CronJobs
             $wasFailing = (int) AppSetting::get("cron_{$key}_error_count", '0') > 0;
             $values = ["cron_{$key}_last" => json_encode([
                 'at' => now()->toIso8601String(), 'ok' => $ok, 'seconds' => round($seconds, 1), 'via' => $via,
-            ...($note ? ['skipped' => (bool) $note['skipped'], 'note' => mb_substr((string) $note['note'], 0, 300)] : []),
+                ...($note ? ['skipped' => (bool) $note['skipped'], 'note' => mb_substr((string) $note['note'], 0, 300)] : []),
             ])];
 
             if ($ok) {
@@ -265,6 +287,10 @@ class CronJobs
                 $values["cron_{$key}_last_error"] = json_encode([
                     'at' => now()->toIso8601String(), 'message' => mb_substr($error ?? 'Job failed.', 0, 2000),
                 ]);
+            }
+            // Keep the newest run that actually did something: an empty incremental run (every 30 s) must not hide it.
+            if ($note && ! $note['skipped'] && preg_match('/(\d+) synced, (\d+) failed/', (string) $note['note'], $m) && ((int) $m[1] > 0 || (int) $m[2] > 0)) {
+                $values["cron_{$key}_last_data"] = json_encode(['at' => now()->toIso8601String(), 'note' => mb_substr((string) $note['note'], 0, 300)]);
             }
             AppSetting::setMany($values);
             Realtime::cron($key, $ok ? 'ok' : 'failed');
@@ -292,7 +318,7 @@ class CronJobs
             $key = $job['key'];
             $label = (string) ($job['label'] ?? $key);
             $url = '/workflow?errors=1';
-            $companyId = app(\Modules\Company\Services\CurrentCompany::class)->hasContext() ? app(\Modules\Company\Services\CurrentCompany::class)->id() : null;
+            $companyId = app(CurrentCompany::class)->hasContext() ? app(CurrentCompany::class)->id() : null;
 
             if ($ok) {
                 if ($wasFailing) {
@@ -307,7 +333,7 @@ class CronJobs
                 PushNotifier::notify('cron_failed', $companyId, "Cron job failing: {$label}", "Failed {$count} times in a row. {$msg}", $url);
                 AppSetting::setMany(["cron_{$key}_push_alerted" => '1']);
             }
-            if (\Illuminate\Support\Facades\Cache::add("push.sync.{$key}", 1, 900)) {
+            if (Cache::add("push.sync.{$key}", 1, 900)) {
                 PushNotifier::notify('sync_result', $companyId, "Failed: {$label}", $msg, $url);
             }
         } catch (\Throwable) {
@@ -385,8 +411,11 @@ class CronJobs
             return null;
         }
         $at = Carbon::parse($d['at'])->setTimezone(config('app.timezone'));
+        $data = json_decode((string) AppSetting::get("cron_{$job['key']}_last_data", ''), true);
+        $dataAt = is_array($data) && ! empty($data['at']) ? Carbon::parse($data['at'])->setTimezone(config('app.timezone')) : null;
 
         return [
+            'data_note' => $dataAt ? (string) $data['note'] : null, 'data_at' => $dataAt?->format('d M H:i'), 'data_ago' => $dataAt?->diffForHumans(),
             'at' => $at->format('d M Y, H:i:s'), 'at_raw' => $at->format('Y-m-d H:i:s'), 'ago' => $at->diffForHumans(),
             'ok' => (bool) ($d['ok'] ?? false), 'seconds' => (float) ($d['seconds'] ?? 0), 'via' => $d['via'] ?? 'scheduler',
             'skipped' => (bool) ($d['skipped'] ?? false), 'note' => $d['note'] ?? null,
@@ -442,6 +471,26 @@ class CronJobs
         }
     }
 
+    /** The cron job (and its last run) that keeps a dashboard sync entity up to date, or null. */
+    public static function forEntity(string $entityType): ?array
+    {
+        foreach (config('cron_jobs.entities', []) as $key => $types) {
+            if (! in_array($entityType, $types, true)) {
+                continue;
+            }
+            foreach (self::jobs() as $job) {
+                if ($job['key'] === $key) {
+                    return [
+                        'label' => $job['label'], 'enabled' => self::enabled($job),
+                        'schedule' => self::scheduleText($job), 'last' => self::lastRun($job),
+                    ];
+                }
+            }
+        }
+
+        return null;
+    }
+
     public static function enabled(array $job): bool
     {
         return AppSetting::get("cron_{$job['key']}_enabled", '0') === '1';
@@ -494,14 +543,21 @@ class CronJobs
     public static function due(array $job): bool
     {
         try {
-            return self::enabled($job);
+            return self::enabled($job) && self::pausedReason($job) === null
+                && (! empty($job['custom']) || ! in_array($job['key'], self::idleJobKeys(), true));
         } catch (\Throwable) {
             return false;
         }
     }
 
+    /** Why a job is on hold although it is switched on (null = go). Nothing pauses a job any more. */
+    public static function pausedReason(array $job): ?string
+    {
+        return null;
+    }
+
     /**
-     * Why a listed job is not running (null = it is active): its own switch is off, or (optional $paused) a reason it is on hold.
+     * Why a listed job is not running (null = it is active): its own switch is off, or (optional $paused) its account is paused.
      * Pure, so it can be tested without a database.
      */
     public static function offReason(array $job, bool $enabled, ?string $paused = null): ?string
@@ -517,7 +573,7 @@ class CronJobs
     public static function statusList(): array
     {
         return collect(self::visibleJobs())->map(function ($j) {
-            $reason = self::offReason($j, self::enabled($j));
+            $reason = self::offReason($j, self::enabled($j), self::pausedReason($j));
             $last = self::lastRun($j);
 
             return [
@@ -528,6 +584,16 @@ class CronJobs
                 'errors' => (int) self::errorCount($j),
             ];
         })->values()->all();
+    }
+
+    /**
+     * Jobs the company does not even see (so they never run). None are hidden any more.
+     *
+     * @return list<array{label: string, reason: string}>
+     */
+    public static function hiddenList(): array
+    {
+        return [];
     }
 
     public static function props(bool $reveal): array
@@ -551,6 +617,7 @@ class CronJobs
                 'enabled' => self::enabled($j), 'minutes' => self::minutes($j), 'expr' => self::expr($j),
                 'last' => self::lastRun($j), 'last_error' => self::lastError($j), 'error_count' => self::errorCount($j),
                 'seconds' => self::seconds($j), 'schedule_text' => self::scheduleText($j), 'next' => self::nextRun($j, $i),
+                'entities' => config('cron_jobs.entities.'.$j['key'], []),
             ])->values()->all(),
         ];
     }

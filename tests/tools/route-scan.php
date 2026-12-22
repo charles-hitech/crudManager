@@ -7,6 +7,8 @@
  * first super admin. Output: slowest first, with flags.
  */
 
+use App\Http\Middleware\HandleInertiaRequests;
+use App\Models\User;
 use Illuminate\Contracts\Http\Kernel;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -19,7 +21,7 @@ $kernel = $app->make(Kernel::class);
 $app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap();
 
 $slow = (int) ($argv[1] ?? 300);
-$user = \App\Models\User::query()->where('role', 'super_admin')->first() ?? \App\Models\User::query()->first();
+$user = User::query()->where('role', 'super_admin')->first() ?? User::query()->first();
 if (! $user) {
     fwrite(STDERR, "No user in the database.\n");
     exit(1);
@@ -35,7 +37,7 @@ foreach (Route::getRoutes()->getRoutes() as $r) {
     Auth::guard('web')->setUser($user);
     $req = Request::create($uri, 'GET', [], [], [], ['HTTP_X_INERTIA' => 'true', 'HTTP_X_REQUESTED_WITH' => 'XMLHttpRequest', 'HTTP_ACCEPT' => 'text/html, application/xhtml+xml']);
     $req->setUserResolver(fn () => $user);
-    $req->headers->set('X-Inertia-Version', (string) ($version ??= app(\App\Http\Middleware\HandleInertiaRequests::class)->version($req)));
+    $req->headers->set('X-Inertia-Version', (string) ($version ??= app(HandleInertiaRequests::class)->version($req)));
     DB::flushQueryLog();
     DB::enableQueryLog();
     $t = microtime(true);

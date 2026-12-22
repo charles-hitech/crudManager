@@ -3,11 +3,13 @@
 namespace Modules\Settings\Services;
 
 use App\Support\ColumnCrypt;
+use Carbon\Carbon;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\ValidationException;
+use Modules\Company\Services\CurrentCompany;
 use Modules\Core\Support\CompanyDB;
 use Modules\Core\Tenancy\TenantManager;
 use Modules\Settings\Models\CrudWidget;
@@ -27,8 +29,6 @@ class CrudRuntime
     private const SCHEMA_TTL = 300;
 
     private array $schema;
-
-    private ?array $sync = null;
 
     private bool $readOnly = false;
 
@@ -73,39 +73,6 @@ class CrudRuntime
     public static function forgetSchema(string $table): void
     {
         Cache::forget(self::schemaKey($table));
-    }
-
-    /**
-     * Sync switches as the screen may use them now: what the widget has saved AND what Settings allow (DataStudioSyncGate).
-     * A saved switch that Settings block is not lost: it comes back as `paused` with the reason.
-     *
-     * @return array{erply_pull:array,shopify_push:array}
-     */
-    public function sync(): array
-    {
-        if ($this->sync !== null) {
-            return $this->sync;
-        }
-        $saved = $this->cfg['sync'] ?? [];
-        $out = [];
-        foreach (['erply_pull' => 'pull', 'shopify_push' => 'push'] as $key => $cap) {
-            $on = (bool) ($saved[$key]['enabled'] ?? false);
-            // Settings are only looked at for a switch that is on: a plain screen never touches them.
-            $gate = $on ? DataStudioSyncGate::for($this->table, $this->schema['columns'])[$cap] : null;
-            $out[$key] = [
-                'enabled' => $on && $gate['available'],
-                'entity' => $saved[$key]['entity'] ?? null,
-                'paused' => $on && ! $gate['available'] ? $gate['reason'] : null,
-            ];
-        }
-
-        return $this->sync = $out;
-    }
-
-    /** Server-side check before a sync action ('pull' | 'push'). */
-    public function assertSync(string $cap): void
-    {
-        DataStudioSyncGate::assert($this->table, $this->schema['columns'], $cap);
     }
 
     public function isReadOnly(): bool
@@ -171,7 +138,7 @@ class CrudRuntime
             'counts' => ($this->cfg['counts'] ?? []) + ['show' => true, 'items' => [], 'custom' => [], 'icons' => []],
             'live' => ($this->cfg['live'] ?? []) + ['counts' => true, 'list' => true],
             'toggles' => $this->readOnly || ! ($this->cfg['actions']['edit'] ?? false) ? [] : array_values($this->cfg['toggles'] ?? []),
-            'sync' => $this->sync(), 'per_page' => $this->widget->per_page,
+            'per_page' => $this->widget->per_page,
         ];
     }
 
@@ -180,7 +147,7 @@ class CrudRuntime
     {
         $cols = $this->cols();
         $list = array_values(array_filter($cols, fn ($c) => $c['show_in_list']));
-        $select = array_values(array_unique(array_merge([$this->pk], array_column($list, 'name'), $this->conditionColumns(), $this->syncColumns())));
+        $select = array_values(array_unique(array_merge([$this->pk], array_column($list, 'name'), $this->conditionColumns())));
 
         $q = $this->query();
         CrudConditionEvaluator::applyToQuery($q, $this->conditions());
@@ -313,12 +280,12 @@ class CrudRuntime
      *
      * @param  array<string,string|list<string>>  $filters
      */
-    public function report(\Carbon\Carbon $from, \Carbon\Carbon $to, array $filters = []): array
+    public function report(Carbon $from, Carbon $to, array $filters = []): array
     {
         $a = $this->analytics();
         $bl = (array) $a['blocks'] + ['count' => true, 'chart' => true, 'table' => true];
         $date = $a['date'] ?: null;
-        $base = function (?\Carbon\Carbon $f = null, ?\Carbon\Carbon $t = null) use ($a, $date, $filters) {
+        $base = function (?Carbon $f = null, ?Carbon $t = null) use ($a, $date, $filters) {
             $q = $this->query();
             CrudConditionEvaluator::applyToQuery($q, $this->conditions());
             foreach ((array) $a['filters'] as $col) {
@@ -355,7 +322,7 @@ class CrudRuntime
         }
         if ($date && $bl['chart']) {
             $hourly = $from->diffInHours($to) <= 48;
-            $bucket = $hourly ? "DATE_FORMAT(".$wrap($q, $date).", '%Y-%m-%d %H:00:00')" : 'DATE('.$wrap($q, $date).')';
+            $bucket = $hourly ? 'DATE_FORMAT('.$wrap($q, $date).", '%Y-%m-%d %H:00:00')" : 'DATE('.$wrap($q, $date).')';
             $rows = (clone $q)->selectRaw("{$bucket} as b, count(*) as n")->groupBy('b')->pluck('n', 'b');
             $points = [];
             $cursor = $hourly ? $from->copy()->startOfHour() : $from->copy()->startOfDay();
@@ -716,8 +683,7 @@ class CrudRuntime
             }
         }
         $set = [$st['column'] => $value];
-        // Sync-status columns are written without touching updated_at (it is the "changed in Erply" signal, see BasePush).
-        if ($this->hasColumn('updated_at') && ! str_contains($st['column'], 'sync')) {
+        if ($this->hasColumn('updated_at')) {
             $set['updated_at'] = now();
         }
         if ($allowed) {
@@ -755,8 +721,7 @@ class CrudRuntime
         }
 
         $set = [$column => $new];
-        // Sync-status columns are written without touching updated_at (it is the "changed in Erply" signal, see BasePush).
-        if ($this->hasColumn('updated_at') && ! str_contains($column, 'sync')) {
+        if ($this->hasColumn('updated_at')) {
             $set['updated_at'] = now();
         }
         $this->query()->where($this->table.'.'.$this->pk, $id)->update($set);
@@ -768,17 +733,14 @@ class CrudRuntime
     public function can(array $row): array
     {
         if ($this->readOnly) {
-            return ['edit' => false, 'delete' => false, 'push' => false, 'pull' => false];
+            return ['edit' => false, 'delete' => false];
         }
         $a = $this->cfg['actions'] ?? [];
-        $sync = $this->sync();
         $ev = fn (string $t) => CrudConditionEvaluator::passes($this->conditions(), 'row_action', $t, $row);
 
         return [
             'edit' => (bool) ($a['edit'] ?? false) && $ev('edit'),
             'delete' => (bool) ($a['delete'] ?? false) && $ev('delete'),
-            'push' => (bool) ($sync['shopify_push']['enabled'] ?? false) && $ev('push'),
-            'pull' => (bool) ($sync['erply_pull']['enabled'] ?? false) && $ev('pull'),
         ];
     }
 
@@ -890,12 +852,6 @@ class CrudRuntime
         return array_values(array_unique($out));
     }
 
-    /** Columns the sync buttons look at (label Push / Retry / Re-sync, Pull needs the Erply id). */
-    private function syncColumns(): array
-    {
-        return array_values(array_filter(['shopify_sync_status', 'shopify_synced_at', 'shopify_sync_error'], fn ($c) => $this->hasColumn($c)));
-    }
-
     /** Builder for the linked table of a column: company-scoped when it has company_id, soft-deleted rows left out. */
     private function refQuery(array $ref): Builder
     {
@@ -985,7 +941,7 @@ class CrudRuntime
         $query = $this->refQuery($ref);
         if ($t === 'users' && ! auth()->user()?->isSuperAdmin()) {
             // Only people of the current company may be picked.
-            $company = app(\Modules\Company\Services\CurrentCompany::class)->current();
+            $company = app(CurrentCompany::class)->current();
             $query->whereIn('users.id', DB::table('company_user')->where('company_id', $company?->id ?? 0)->select('user_id'));
         }
         $q = trim($q);
@@ -1010,7 +966,7 @@ class CrudRuntime
     private function trim(array $row, array $list): array
     {
         $out = [];
-        foreach (array_merge($list, array_map(fn ($c) => ['name' => $c], $this->syncColumns()), array_map(fn ($c) => ['name' => $c], $this->conditionColumns())) as $c) {
+        foreach (array_merge($list, array_map(fn ($c) => ['name' => $c], $this->conditionColumns())) as $c) {
             $v = $row[$c['name']] ?? null;
             $out[$c['name']] = is_string($v) && mb_strlen($v) > 200 ? mb_substr($v, 0, 200).'…' : $v;
         }

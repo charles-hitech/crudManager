@@ -33,8 +33,7 @@ final class ColumnCrypt
      * Columns Settings offers out of the box: table => column => kind (email | phone | text).
      * The kind decides which extra hash columns exist. Login / credential columns are not here on purpose.
      */
-    public const CATALOG = [
-    ];
+    public const CATALOG = [];
 
     /** kind => hash column suffixes ('' = the exact-match index). */
     private const SUFFIXES = ['email' => ['', '_dom'], 'phone' => ['', '_l4'], 'text' => ['']];
@@ -266,6 +265,7 @@ final class ColumnCrypt
         }
         self::forgetColumns();
     }
+
     /** Forget the "does this column exist" answers (after the schema was changed). */
     public static function forgetColumns(): void
     {

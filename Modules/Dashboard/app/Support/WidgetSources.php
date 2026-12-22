@@ -16,7 +16,7 @@ use Modules\Settings\Services\CrudRuntime;
  */
 class WidgetSources
 {
-    public const ICONS = ['bar-chart', 'graph-up', 'arrow-repeat', 'check-circle', 'x-circle', 'exclamation-triangle', 'box-seam', 'boxes', 'bag', 'people', 'truck', 'shop', 'clock-history', 'journal-text', 'lightning'];
+    public const ICONS = ['bar-chart', 'graph-up', 'arrow-repeat', 'check-circle', 'x-circle', 'exclamation-triangle', 'box-seam', 'boxes', 'bag', 'people', 'truck', 'shop', 'clock-history', 'journal-text', 'lightning', 'geo-alt', 'receipt', 'cash-coin', 'cart-check', 'shop-window', 'bag-check', 'hourglass-split', 'check2-circle', 'person-lines-fill', 'database', 'cloud-download', 'cloud-upload', 'currency-dollar', 'clipboard-data'];
 
     public const TONES = ['primary', 'success', 'warning', 'danger'];
 
@@ -54,6 +54,12 @@ class WidgetSources
         return str_starts_with($source, 'data:') ? CrudWidget::where('slug', substr($source, 5))->where('is_active', true)->first() : null;
     }
 
+    /** Every source is always usable (kept so callers can ask). */
+    public static function available(array $src): bool
+    {
+        return true;
+    }
+
     /** @return array<string, array<string,mixed>> */
     public static function all(): array
     {
@@ -80,6 +86,9 @@ class WidgetSources
     {
         $out = [];
         foreach (self::all() as $key => $s) {
+            if (! self::available($s)) {
+                continue; // not offered in the form
+            }
             $filters = [];
             $rt = isset($s['crud']) && ($w = self::dataScreen($key)) ? new CrudRuntime($w) : null;
             foreach ($s['filters'] as $f => $spec) {
@@ -92,7 +101,7 @@ class WidgetSources
                 $values = $spec['values'];
                 if ($values === null && $s['table']) {
                     try {
-                        $q = (in_array($s['table'], ['sync_log', 'sync_state', 'activity_log'], true) ? CompanyDB::table($s['table']) : DB::table($s['table']))->whereNotNull($f)->where($f, '!=', '');
+                        $q = ($s['table'] === 'activity_log' ? CompanyDB::table($s['table']) : DB::table($s['table']))->whereNotNull($f)->where($f, '!=', '');
                         if ($s['mode']) {
                             $q->where('mode', $mode);
                         }
@@ -105,6 +114,8 @@ class WidgetSources
             }
             $out[$key] = [
                 'label' => $s['label'],
+                'group' => $s['group'] ?? (isset($s['crud']) ? 'Data Studio screens' : 'Logs'),
+                'link' => $s['link'] ?? null,
                 'filters' => $filters,
                 'columns' => collect($s['columns'])->map(fn ($l, $k) => ['key' => $k, 'label' => $l])->values()->all(),
                 'group_by' => collect($s['group_by'])->map(fn ($l, $k) => ['key' => $k, 'label' => $l])->values()->all(),
@@ -145,7 +156,7 @@ class WidgetSources
             'icon' => ['nullable', Rule::in(self::ICONS)],
             'tone' => ['nullable', Rule::in(self::TONES)],
             'size' => ['nullable', Rule::in(['half', 'full'])],
-            // Internal links only ("/sync-history"), never an external URL.
+            // Internal links only ("/logs"), never an external URL.
             'link' => ['nullable', 'string', 'max:120', 'regex:#^/(?!/)[A-Za-z0-9/_\-?=&.]*$#'],
         ]);
         $v->validate();

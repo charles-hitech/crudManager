@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\User;
+use App\Support\ColumnCrypt;
 use Modules\Settings\Services\CrudSchemaMapper;
 use Tests\TestCase;
 
@@ -63,6 +64,6 @@ class DataStudioEncryptColumnTest extends TestCase
         }
         $r = $this->actingAs($u)->postJson('/settings/data-studio/encrypt', ['table' => 'activity_log', 'column' => 'message', 'on' => true]);
         $this->assertContains($r->status(), [403, 422, 428], 'refused without the master password');
-        $this->assertFalse(\App\Support\ColumnCrypt::isEncrypted('activity_log', 'message'), 'nothing was converted');
+        $this->assertFalse(ColumnCrypt::isEncrypted('activity_log', 'message'), 'nothing was converted');
     }
 }

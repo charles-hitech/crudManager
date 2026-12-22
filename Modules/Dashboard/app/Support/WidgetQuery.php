@@ -44,7 +44,7 @@ class WidgetQuery
 
     private static function table(array $d, array $src, string $mode): array
     {
-        $q = (in_array($src['table'], ['sync_log', 'sync_state', 'activity_log'], true) ? CompanyDB::table($src['table']) : DB::table($src['table']));
+        $q = ($src['table'] === 'activity_log' ? CompanyDB::table($src['table']) : DB::table($src['table']));
         if ($src['mode']) {
             $q->where('mode', $mode);
         }

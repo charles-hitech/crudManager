@@ -26,7 +26,7 @@ return new class extends Migration
         // The existing "settings" item becomes the System Setting tab; the others are added.
         DB::table('menu_items')->where('menu_key', 'settings')->where('label', 'Settings')->update([
             'label' => 'System Setting',
-            'description' => 'ERPLY connection and sync options',
+            'description' => 'General application options',
         ]);
         DB::table('menu_items')->where('menu_key', 'settings')->update(['section' => 'Settings', 'sort_order' => 150]);
 

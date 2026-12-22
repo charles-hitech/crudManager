@@ -4,14 +4,17 @@ namespace Modules\Settings\Http\Controllers;
 
 use App\Http\Controllers\Controller;
 use App\Http\Middleware\RequireMasterPin;
+use App\Support\CronJobs;
+use App\Support\Realtime;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Modules\Core\Services\ActivityLogger;
 use Modules\Settings\Services\BackupManager;
 use Modules\Settings\Services\BackupRemote;
-use Modules\Settings\Services\DatabaseRestorer;
 use Modules\Settings\Services\DatabaseDumper;
+use Modules\Settings\Services\DatabaseRestorer;
 use Modules\Settings\Services\RowDeleter;
 use Modules\Settings\Services\RowEditor;
 use Modules\Settings\Services\SchemaAudit;
@@ -21,8 +24,8 @@ use Modules\Settings\Services\SqlCreateTableParser;
 use Modules\Settings\Services\SqlQueryGuard;
 use Modules\Settings\Services\SqlQueryRunner;
 use Modules\Settings\Services\TableExporter;
-use Modules\Settings\Services\TableSearcher;
 use Modules\Settings\Services\TableOperations;
+use Modules\Settings\Services\TableSearcher;
 use Modules\Settings\Services\UiMigrator;
 
 /**
@@ -110,6 +113,7 @@ class SchemaToolsController extends Controller
 
         return response()->json($r)->header('Cache-Control', 'no-store');
     }
+
     /** POST {sql}: run one SELECT (read only, 500 rows). */
     public function query(Request $request): JsonResponse
     {
@@ -181,7 +185,7 @@ class SchemaToolsController extends Controller
 
             return $this->fail($e);
         }
-        SchemaAudit::record($request, SchemaAudit::DATABASE, 'row_updated', "Updated ".implode(', ', array_keys($r['changes']))." of {$r['table']} ({$r['pk']} = {$d['id']})", [
+        SchemaAudit::record($request, SchemaAudit::DATABASE, 'row_updated', 'Updated '.implode(', ', array_keys($r['changes']))." of {$r['table']} ({$r['pk']} = {$d['id']})", [
             'table' => $r['table'], 'pk' => $r['pk'], 'id' => $d['id'],
             // column => [before, after] (secrets and ciphertext hidden)
             'sql' => json_encode($r['changes'], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE),
@@ -401,7 +405,7 @@ class SchemaToolsController extends Controller
     {
         $denied = RequireMasterPin::verify($request);
         if ($denied) {
-            $this->audit($request, \Illuminate\Support\Str::snake($action).'_pin_denied', 'Not done ('.str_replace('_', ' ', \Illuminate\Support\Str::snake($action)).'): wrong or missing master password', ['file' => (string) $request->input('file', '')]);
+            $this->audit($request, Str::snake($action).'_pin_denied', 'Not done ('.str_replace('_', ' ', Str::snake($action)).'): wrong or missing master password', ['file' => (string) $request->input('file', '')]);
         }
 
         return $denied;
@@ -418,9 +422,9 @@ class SchemaToolsController extends Controller
         $this->authorizeTools($request);
         $cron = [];
         try {
-            $job = collect(\App\Support\CronJobs::jobs())->firstWhere('key', 'db_backup');
+            $job = collect(CronJobs::jobs())->firstWhere('key', 'db_backup');
             if ($job) {
-                $cron = ['enabled' => \App\Support\CronJobs::enabled($job), 'schedule' => \App\Support\CronJobs::scheduleText($job), 'last' => \App\Support\CronJobs::lastRun($job)];
+                $cron = ['enabled' => CronJobs::enabled($job), 'schedule' => CronJobs::scheduleText($job), 'last' => CronJobs::lastRun($job)];
             }
         } catch (\Throwable) {
         }
@@ -457,7 +461,7 @@ class SchemaToolsController extends Controller
                 ? $this->audit($request, 'backup_created', "Database backup created: {$x['file']} ({$x['tables']} tables, {$x['rows']} rows)", ['file' => $x['file'], 'bytes' => $x['size'], 'seconds' => $x['seconds']], ActivityLogger::INFO)
                 : $this->audit($request, 'backup_failed', "Database backup failed ({$x['label']}): {$x['error']}", ['target' => $x['dir']], ActivityLogger::ERROR);
         }
-        \App\Support\Realtime::tables();
+        Realtime::tables();
 
         return response()->json(['success' => $r['ok'], 'message' => $r['ok'] ? 'Backup created.' : 'Backup failed: '.collect($r['results'])->pluck('error')->filter()->implode('; '), 'results' => $r['results'], 'backups' => BackupManager::list()], $r['ok'] ? 200 : 500);
     }
@@ -607,6 +611,7 @@ class SchemaToolsController extends Controller
         }
         if (! hash_equals((string) $info['target_database'], trim($d['confirm']))) {
             $this->audit($request, 'restore_refused', "Restore refused for {$d['file']}: the database name typed did not match", ['file' => $d['file'], 'target' => $info['target_database']]);
+
             return response()->json(['success' => false, 'message' => 'The name you typed is not the database that will be replaced.', 'errors' => ['confirm' => ['The name you typed is not the database that will be replaced.']]], 422);
         }
         if ($denied = $this->pin($request, __FUNCTION__)) {
@@ -621,8 +626,8 @@ class SchemaToolsController extends Controller
                 'file' => $d['file'], 'target' => $info['target_database'], 'backup_database' => $info['backup_database'], 'backup_created_at' => $info['created_at'],
                 'tables' => $info['tables'], 'rows' => $info['rows'], 'statements' => $r['statements'], 'seconds' => $r['seconds'], 'pre_restore' => $r['pre_restore'],
             ]);
-            \App\Support\Realtime::locks();
-            \App\Support\Realtime::tables();
+            Realtime::locks();
+            Realtime::tables();
         } elseif (empty($r['busy'])) {
             $this->audit($request, 'restore_failed', "Database restore failed: {$d['file']}: {$r['message']}", ['file' => $d['file'], 'pre_restore' => $r['pre_restore'] ?? null], ActivityLogger::ERROR);
         }

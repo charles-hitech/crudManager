@@ -59,7 +59,7 @@ class DatabaseBackupTest extends TestCase
         $this->assertStringContainsString('eyJpdiI6ciphertext', $sql);
         $this->assertStringContainsString('0xff00fe', strtolower($sql));
         $this->assertStringContainsString("DROP VIEW IF EXISTS `{$this->v}`;", $sql);
-        $this->assertStringNotContainsString('DEFINER=',explode("DROP VIEW IF EXISTS `{$this->v}`;", $sql)[1]);
+        $this->assertStringNotContainsString('DEFINER=', explode("DROP VIEW IF EXISTS `{$this->v}`;", $sql)[1]);
 
         // Restore it: wipe the table and the view, replay the table's part and compare.
         DB::statement("DROP VIEW `{$this->v}`");

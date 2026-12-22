@@ -4,10 +4,11 @@ namespace App\Support;
 
 use App\Models\Role;
 use App\Models\User;
+use App\Support\Push\WebPushCrypto;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
-use Minishlink\WebPush\VAPID;
+use Modules\Company\Models\Company;
 
 /**
  * Push notification settings (Settings > Notifications, super admin only), kept as global app_settings rows
@@ -26,24 +27,23 @@ final class PushSettings
 
     /** Level of each event until the admin changes it. */
     public const EVENT_LEVELS = [
-        'cron_failed' => 'critical', 'db_error' => 'critical', 'db_changes' => 'critical', 'login_locked' => 'critical', 'login_blocked' => 'critical', 'security_scan' => 'critical', 'system' => 'critical',
-        'sync_result' => 'high', 'backup' => 'high', 'api_failed' => 'high', 'queue_failed' => 'high', 'pin_failed' => 'high', 'shopify_version' => 'high',
+        'cron_failed' => 'critical', 'db_error' => 'critical', 'db_changes' => 'critical', 'login_locked' => 'critical', 'ip_blocked' => 'critical', 'security_scan' => 'critical', 'system' => 'critical',
+        'sync_result' => 'high', 'backup' => 'high', 'api_failed' => 'high', 'queue_failed' => 'high', 'pin_failed' => 'high',
         'login_failed' => 'high', 'user_changes' => 'normal',
     ];
 
     /** event => [label, help]. */
     public const EVENTS = [
         'cron_failed' => ['Cron job failed', 'A cron job keeps failing (same moment the developer email goes out).'],
-        'sync_result' => ['Sync failed / recovered', 'A sync job run failed (at most one push per job every 15 minutes), and when it works again.'],
-        'shopify_version' => ['Shopify version alert', 'The Shopify API version is ending, retired, or a newer one is available.'],
+        'sync_result' => ['Job failed / recovered', 'A scheduled job run failed (at most one push per job every 15 minutes), and when it works again.'],
         'system' => ['System down / database unlocked', 'The whole system is put in maintenance, or migrations / database tools are unlocked.'],
-        'login_locked' => ['Login locked (brute force)', 'An IP address is locked for 60 seconds after too many wrong sign-in attempts (the number is set in Settings > General > Login protection).'],
-        'login_blocked' => ['IP blocked permanently', 'An IP address is blocked for good (403 on every page) after too many consecutive wrong sign-in attempts. Unblock it in Login Security.'],
-        'login_failed' => ['Failed / unauthorized sign-in', 'A wrong password, unknown user, blocked IP or wrong 2FA code (at most one push per IP every 15 minutes).'],
+        'login_locked' => ['Login locked (brute force)', 'An IP address makes the set number (General settings, default 5) of consecutive unauthorized sign-in attempts and is locked.'],
+        'ip_blocked' => ['IP permanently blacklisted', 'An IP address reaches the set number (General settings, default 10) of consecutive unauthorized sign-in attempts and is blocked until an admin unblocks it.'],
+        'login_failed' => ['Failed / unauthorized sign-in', 'A single wrong password, unknown user, blocked IP or wrong 2FA code. Not sent by default any more: see "Login locked" for the critical alert.'],
         'db_changes' => ['Database changes', 'A table or column is dropped, emptied or renamed, rows are deleted, a database process is killed, or a migration run fails.'],
         'db_error' => ['Database errors', 'Lock wait timeout, deadlock, too many connections or lost connection (at most one push per error type every 30 minutes). Cannot be sent when the database is completely down.'],
         'backup' => ['Backup / restore', 'A database backup fails (at most one push an hour), or a database restore starts, finishes or fails.'],
-        'api_failed' => ['ERPLY / Shopify connection failed', 'The access token or credentials are rejected (expired or wrong). At most one push per service an hour.'],
+        'api_failed' => ['External connection failed', 'The access token or credentials of an external service are rejected (expired or wrong). At most one push per service an hour.'],
         'queue_failed' => ['Failed queue jobs', 'Ten or more jobs are in the failed list (at most one push an hour).'],
         'user_changes' => ['User / role changes', 'A user or a role is created, edited, switched on/off, deleted or restored.'],
         'pin_failed' => ['Wrong master password', 'Someone enters a wrong master password (PIN) for a risky action, and when it gets locked after 5 tries (at most one push per user every 15 minutes).'],
@@ -271,6 +271,7 @@ final class PushSettings
 
         return false;
     }
+
     /** @return array{public: string, private: string, subject: string}|null */
     public static function vapid(): ?array
     {
@@ -387,7 +388,7 @@ final class PushSettings
     public static function allRoles(): array
     {
         try {
-            $companies = \Modules\Company\Models\Company::query()->pluck('name', 'id');
+            $companies = Company::query()->pluck('name', 'id');
 
             return Role::query()->where('is_active', true)->orderBy('name')->get(['slug', 'name', 'company_id'])
                 ->map(fn ($r) => ['slug' => $r->slug, 'name' => $r->name, 'company' => $r->company_id ? (string) ($companies[$r->company_id] ?? 'Company #'.$r->company_id) : 'System'])
@@ -421,6 +422,7 @@ final class PushSettings
 
         return $out;
     }
+
     /** @param array<string, mixed> $in validated: enabled, provider, events[key]=bool, roles[], subject */
     public static function save(array $in): void
     {
@@ -459,31 +461,13 @@ final class PushSettings
     }
 
     /**
-     * A new VAPID key pair (base64url). Uses the push library; where OpenSSL has no config file (typical on Windows / Laragon:
-     * "Unable to create the key") it makes the same P-256 key itself with a config file found next to PHP.
+     * A new VAPID key pair (base64url); see WebPushCrypto::newKeyPair for the OpenSSL config fallback.
      *
      * @return array{publicKey: string, privateKey: string}
      */
     public static function createKeys(): array
     {
-        try {
-            return VAPID::createVapidKeys();
-        } catch (\Throwable $first) {
-            $dir = dirname(PHP_BINARY);
-            foreach ([getenv('OPENSSL_CONF') ?: '', $dir.'/extras/ssl/openssl.cnf', $dir.'/openssl.cnf', 'C:/xampp/php/extras/ssl/openssl.cnf'] as $cnf) {
-                if ($cnf === '' || ! is_file($cnf)) {
-                    continue;
-                }
-                $key = @openssl_pkey_new(['curve_name' => 'prime256v1', 'private_key_type' => OPENSSL_KEYTYPE_EC, 'config' => $cnf]);
-                $ec = $key ? (openssl_pkey_get_details($key)['ec'] ?? null) : null;
-                if ($ec && strlen($ec['d']) === 32) {
-                    $b64 = fn (string $raw) => rtrim(strtr(base64_encode($raw), '+/', '-_'), '=');
-
-                    return ['publicKey' => $b64("\x04".str_pad($ec['x'], 32, "\0", STR_PAD_LEFT).str_pad($ec['y'], 32, "\0", STR_PAD_LEFT)), 'privateKey' => $b64($ec['d'])];
-                }
-            }
-            throw new \RuntimeException('Could not create the keys: OpenSSL cannot make an EC key on this server (no openssl.cnf found). Set OPENSSL_CONF to your openssl.cnf and restart the web server.', 0, $first);
-        }
+        return WebPushCrypto::createVapidKeys();
     }
 
     /** New VAPID key pair. Old devices cannot be reached with it, so they are removed by the caller. */

@@ -48,8 +48,16 @@ const summary = computed(() => {
 .rp-every.on { border-color: rgb(var(--accent-rgb, 5, 150, 105)); background: rgba(var(--accent-rgb, 5, 150, 105), .07); }
 .rp-et { display: flex; flex-direction: column; line-height: 1.25; }
 .rp-et small { color: var(--text-muted, #64748b); font-size: .78rem; }
-.rp-body { display: grid; gap: 12px; }
+.rp-body { display: grid; gap: 10px; }
+.rp-row { padding: 10px 12px; border: 1px solid var(--card-border, rgba(128, 128, 128, .22)); border-radius: 12px; background: rgba(128, 128, 128, .04); }
 .rp-body.off { opacity: .45; }
-.rp-lbl { font-size: .72rem; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--text-muted, #64748b); margin-bottom: 5px; }
-.rp-sum { margin-top: 12px; font-size: .8rem; color: var(--text-muted, #64748b); }
+.rp-lbl { font-size: .72rem; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--text-main, #0f172a); margin-bottom: 6px; display: flex; align-items: center; gap: 6px; }
+.rp-lbl i { color: rgb(var(--accent-rgb, 5, 150, 105)); }
+.rp-sum { display: inline-flex; align-items: center; margin-top: 10px; padding: 3px 12px; border-radius: 999px; background: rgba(var(--accent-rgb, 5, 150, 105), .12); color: rgb(var(--accent-rgb, 5, 150, 105)); font-size: .78rem; font-weight: 700; }
+@media (max-width: 767.98px) {
+    .rp-every { padding: 8px 12px; gap: 10px; margin-bottom: 10px; }
+    .rp-et small { font-size: .72rem; }
+    .rp-row { padding: 8px 10px; }
+    .rp-body { gap: 8px; }
+}
 </style>

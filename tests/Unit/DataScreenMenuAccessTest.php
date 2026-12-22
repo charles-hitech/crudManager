@@ -11,7 +11,7 @@ class DataScreenMenuAccessTest extends TestCase
     public function test_studio_is_super_only_but_data_screens_follow_role_permissions(): void
     {
         $this->assertTrue(MenuAccessService::isSuperOnly('settings-data-studio'));
-        $this->assertFalse(MenuAccessService::isSuperOnly('data-erply-brands'));
+        $this->assertFalse(MenuAccessService::isSuperOnly('data-brands'));
         $this->assertTrue(MenuAccessService::isSuperOnly('system-monitor'));
         $this->assertTrue(MenuAccessService::isSuperOnly('database-manage'));
         $this->assertFalse(MenuAccessService::isSuperOnly('orders'));

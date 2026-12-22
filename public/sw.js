@@ -61,14 +61,17 @@ self.addEventListener('push', (event) => {
     const title = look.prefix + (data.title || 'Notification');
     const tag = (data.tag || 'alert') + (level ? ':' + level : '');
     event.waitUntil((async () => {
-        for (const c of await self.clients.matchAll({ type: 'window', includeUncontrolled: true })) c.postMessage({ type: 'push-received', title, sound: data.sound || '', level: data.level || '', at: Date.now() });
+        const wins = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+        for (const c of wins) c.postMessage({ type: 'push-received', title, sound: data.sound || '', soundUrl: data.sound_url || '', level: data.level || '', at: Date.now() });
+        // A visible page plays the chosen tone itself: keep the system notification silent so the sound is not doubled.
+        const pageIsOpen = wins.some((c) => c.visibilityState === 'visible');
         await self.registration.showNotification(title, {
             body: data.body || '',
             icon: '/apple-touch-icon.png',
             badge: '/favicon.png',
             tag,
             renotify: true,
-            silent: false,
+            silent: pageIsOpen,
             vibrate: look.vibrate,
             requireInteraction: true,
             timestamp: Date.now(),

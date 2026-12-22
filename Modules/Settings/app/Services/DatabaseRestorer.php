@@ -22,7 +22,7 @@ final class DatabaseRestorer
     /** Cache flag read by CurrentCompany::downState(): the app is paused while the database is replaced. */
     public const FREEZE_KEY = 'db_restore_freeze';
 
-    /** How long a running sync may take to finish before the restore gives up (nothing is changed then). */
+    /** How long a running job may take to finish before the restore gives up (nothing is changed then). */
     public static int $drainSeconds = 120;
 
     /** Tables a restore never touches: the admin's own session, the cache that holds the backup lock, the queue, and the Activity Log (an audit trail must never be rolled back). */
@@ -159,21 +159,21 @@ final class DatabaseRestorer
         Cache::forget(self::FREEZE_KEY);
     }
 
-    /** Names of sync commands that are running right now (their lock file is fresh: same rule as the sync commands use). @return list<string> */
+    /** Names of background jobs running right now (their app_job_*.lock file in the temp dir is fresh). @return list<string> */
     public static function runningSyncs(): array
     {
         $out = [];
         clearstatcache(); // the wait loop polls this: never trust a cached mtime
-        foreach ((array) glob(sys_get_temp_dir().'/erply_sync_*.lock') as $f) {
+        foreach ((array) glob(sys_get_temp_dir().'/app_job_*.lock') as $f) {
             if (time() - (int) @filemtime($f) < 590) {
-                $out[] = preg_replace('/^erply_sync_|\.lock$/', '', basename($f));
+                $out[] = preg_replace('/^app_job_|\.lock$/', '', basename($f));
             }
         }
 
         return $out;
     }
 
-    /** Waits until no sync is running. @return list<string> what is still running after the wait (empty = ready) */
+    /** Waits until no job is running. @return list<string> what is still running after the wait (empty = ready) */
     private static function drain(callable $progress): array
     {
         $until = microtime(true) + self::$drainSeconds;
@@ -211,13 +211,13 @@ final class DatabaseRestorer
         $total = 0;
         try {
             $total = self::validate($path);
-            // 0. pause the app (the real database only: a scratch target is not what the app runs on) and wait for running syncs
+            // 0. pause the app (the real database only: a scratch target is not what the app runs on) and wait for running jobs
             if ($override === null) {
                 self::freeze($info['dir']);
                 Log::warning("Database restore: app paused ({$info['dir']})");
                 $still = self::drain(fn ($r) => self::mark(['state' => 'draining', 'done' => 0, 'total' => $total, 'file' => $file, 'running' => $r]));
                 if ($still) {
-                    throw new \RuntimeException('A sync is still running ('.implode(', ', $still).'). Nothing was changed: try again in a minute.');
+                    throw new \RuntimeException('A job is still running ('.implode(', ', $still).'). Nothing was changed: try again in a minute.');
                 }
             }
             self::mark(['state' => 'backup', 'done' => 0, 'total' => $total, 'file' => $file]);

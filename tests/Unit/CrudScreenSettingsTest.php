@@ -75,6 +75,7 @@ class CrudScreenSettingsTest extends TestCase
             }
         }
     }
+
     public function test_form_in_decides_add_edit_or_both(): void
     {
         $out = M::sanitize('t', ['columns' => [
@@ -113,6 +114,7 @@ class CrudScreenSettingsTest extends TestCase
         ]], $this->columns());
         $this->assertSame(['sync_status', 'name', 'is_active'], array_column($out['columns'], 'name')); // the drag-and-drop order is stored as sent
     }
+
     public function test_bulk_delete_is_off_by_default_and_kept_when_on(): void
     {
         $this->assertFalse(M::sanitize('t', $this->base(), $this->columns())['bulk_delete']);

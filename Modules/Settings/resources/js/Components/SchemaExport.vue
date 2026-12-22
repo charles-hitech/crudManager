@@ -115,6 +115,7 @@ async function exportAs(kind) {
 .tp-intro { margin: 0 0 14px; font-size: .84rem; color: var(--text-muted); }
 .op-pick { display: flex; flex-wrap: wrap; gap: 12px 18px; align-items: flex-end; margin-bottom: 14px; }
 .op-pick-sel { flex: 0 1 460px; min-width: 260px; }
+@media (max-width: 767.98px) { .op-pick-sel { flex: 1 1 100%; min-width: 0; } }
 .op-chips { display: flex; flex-wrap: wrap; gap: 6px; padding-bottom: 4px; }
 .op-chip { display: inline-flex; align-items: center; gap: 5px; font-size: .74rem; padding: 3px 10px; border-radius: 999px; background: var(--bs-tertiary-bg, #f1f5f9); color: var(--text-muted); }
 .op-chip.warn { background: #fef3c7; color: #92400e; }

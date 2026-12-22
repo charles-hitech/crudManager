@@ -181,7 +181,7 @@ class SchemaChangeGeneratorTest extends TestCase
     {
         $b = $this->build(['operation' => 'widen_type', 'column' => 'name', 'to' => 'varchar', 'length' => 200]);
         $this->assertSame("ALTER TABLE `t` MODIFY `name` varchar(200) NULL COMMENT 'Display name'", $b['sql'][0]);
-        $this->assertStringContainsString("MODIFY `name` varchar(100) NULL", $b['php']); // down()
+        $this->assertStringContainsString('MODIFY `name` varchar(100) NULL', $b['php']); // down()
 
         $q = $this->build(['operation' => 'widen_type', 'column' => 'qty', 'to' => 'bigint']);
         $this->assertSame('ALTER TABLE `t` MODIFY `qty` bigint NOT NULL DEFAULT 0', $q['sql'][0]);

@@ -10,7 +10,6 @@ use RecursiveIteratorIterator;
 
 class MenuManagementServiceProvider extends ServiceProvider
 {
-
     protected string $name = 'MenuManagement';
 
     protected string $nameLower = 'menumanagement';
@@ -122,7 +121,6 @@ class MenuManagementServiceProvider extends ServiceProvider
         $this->publishes([$sourcePath => $viewPath], ['views', $this->nameLower.'-module-views']);
 
         $this->loadViewsFrom(array_merge($this->getPublishableViewPaths(), [$sourcePath]), $this->nameLower);
-
     }
 
     /**

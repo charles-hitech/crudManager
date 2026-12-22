@@ -76,7 +76,7 @@ function render(GdImage $black, GdImage $green, int $bw, int $bh, int $size, flo
             if ($cb <= 0 && $cg <= 0) {
                 continue;
             }
-            [$r, $g, $b, $cov] = $cg > $cb ? [0x5a, 0xb0, 0x1a, $cg] : [0, 0, 0, $cb];
+            [$r, $g, $b, $cov] = $cg > $cb ? [0x5A, 0xB0, 0x1A, $cg] : [0, 0, 0, $cb];
             if ($bgc !== null) {
                 $r = (int) round($r * $cov + (($bgc >> 16) & 255) * (1 - $cov));
                 $g = (int) round($g * $cov + (($bgc >> 8) & 255) * (1 - $cov));

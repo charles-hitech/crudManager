@@ -1,7 +1,7 @@
 <script setup>
 import PageTitle from '@/Components/PageTitle.vue';
 import { confirmDialog } from '@/composables/useConfirm.js';
-import { computed, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { Link, router, Head } from '@inertiajs/vue3';
 import AppModal from '@/Components/AppModal.vue';
 import ColumnToggle from '@/Components/ColumnToggle.vue';
@@ -10,6 +10,7 @@ import SearchSelect from '@/Components/SearchSelect.vue';
 import DeletedPanel from '@/Components/DeletedPanel.vue';
 import MobileToolbar from '@/Components/MobileToolbar.vue';
 import MobilePanel from '@/Components/MobilePanel.vue';
+import Pagination from '@/Components/SalesSyncPagination.vue';
 
 const props = defineProps({ pageTitle: String, users: Array, canWrite: Boolean, roles: Array, companies: { type: Array, default: () => [] }, currentCompanyId: { type: Number, default: 0 }, deletedUsers: { type: Array, default: () => [] }, canSetIps: { type: Boolean, default: false }, myIp: { type: String, default: null } });
 
@@ -49,6 +50,53 @@ const filtered = computed(() => {
     });
 });
 
+// ---- sorting + pagination (all users are loaded, so this runs in the browser) ----
+const sortKey = ref('name');
+const sortDir = ref('asc');
+const page = ref(1);
+const perPage = ref(10);
+const sortValue = (u, key) => ({
+    name: String(u.name ?? '').toLowerCase(),
+    username: String(u.username ?? '').toLowerCase(),
+    email: String(u.email ?? '').toLowerCase(),
+    role: String(u.role_name ?? '').toLowerCase(),
+    status: u.is_active ? 1 : 0,
+    last_login: u.last_login_ts ?? 0,
+    created_by: String(u.created_by_name ?? '').toLowerCase(),
+}[key]);
+const sorted = computed(() => {
+    const dir = sortDir.value === 'asc' ? 1 : -1;
+    const key = sortKey.value;
+    return [...filtered.value].sort((a, b) => {
+        const x = sortValue(a, key);
+        const y = sortValue(b, key);
+        // Empty values (no email / never logged in) always sink to the bottom, whichever way it is sorted.
+        const ex = x === '' || x === 0 && key === 'last_login';
+        const ey = y === '' || y === 0 && key === 'last_login';
+        if (ex !== ey) return ex ? 1 : -1;
+        const r = typeof x === 'string' ? x.localeCompare(y, undefined, { numeric: true }) : x - y;
+        return (r * dir) || String(a.name).localeCompare(String(b.name));
+    });
+});
+function sortBy(key) {
+    if (sortKey.value === key) sortDir.value = sortDir.value === 'asc' ? 'desc' : 'asc';
+    else { sortKey.value = key; sortDir.value = key === 'last_login' ? 'desc' : 'asc'; }
+}
+const sortIcon = (key) => (sortKey.value === key ? (sortDir.value === 'asc' ? 'bi-sort-up' : 'bi-sort-down') : 'bi-arrow-down-up');
+const totalRows = computed(() => sorted.value.length);
+const totalPages = computed(() => Math.max(1, Math.ceil(totalRows.value / perPage.value)));
+// Phones show a growing list with "Load more"; desktop shows one page at a time.
+const isMobile = ref(false);
+let mq = null;
+const syncMobile = () => { isMobile.value = !!mq?.matches; };
+onMounted(() => { mq = window.matchMedia('(max-width: 767.98px)'); syncMobile(); mq.addEventListener('change', syncMobile); });
+onBeforeUnmount(() => mq?.removeEventListener('change', syncMobile));
+watch([search, roleFilter, statusFilter, sortKey, sortDir, perPage], () => { page.value = 1; });
+watch(totalPages, (n) => { if (page.value > n) page.value = n; });
+const visible = computed(() => (isMobile.value
+    ? sorted.value.slice(0, page.value * perPage.value)
+    : sorted.value.slice((page.value - 1) * perPage.value, page.value * perPage.value)));
+const rangeText = computed(() => (totalRows.value ? `${(page.value - 1) * perPage.value + 1}–${Math.min(page.value * perPage.value, totalRows.value)} of ${totalRows.value}` : '0'));
 // Details modal: opened by clicking a row. Kept as an id so it always shows fresh data after a toggle.
 const detailId = ref(null);
 const detail = computed(() => props.users.find((u) => u.id === detailId.value) ?? null);
@@ -92,55 +140,63 @@ async function destroy(u) {
             <PageTitle class="mb-0" />
             <p class="text-muted mb-0 mt-1">Manage who can access this application.</p>
         </div>
-        <button v-if="canWrite" type="button" class="btn btn-primary" @click="openCreate">
+        <button v-if="canWrite" type="button" class="btn btn-primary usr-add" @click="openCreate">
             <i class="bi bi-person-plus"></i> Add User
         </button>
     </div>
 
     <MobileToolbar :stats-hint="filtered.length" :filters-count="activeFilterCount" />
 
-    <div class="card shadow-sm">
-        <MobilePanel kind="filters">
-        <div class="toolbar border-bottom">
-            <div class="search-box">
-                <i class="bi bi-search"></i>
-                <input v-model="search" type="search" class="form-control form-control-sm" placeholder="Search name, username, email or role…" />
-            </div>
-            <div :class="['usr-filter', { 'is-active': roleFilter }]">
-                <i class="bi bi-person-badge usr-filter-icon"></i>
-                <SearchSelect v-model="roleFilter" :options="roleFilterOptions" placeholder="All roles" search-placeholder="Search roles…" />
-            </div>
-            <div :class="['usr-filter', { 'is-active': statusFilter }]">
-                <i class="bi bi-toggle2-on usr-filter-icon"></i>
-                <SearchSelect v-model="statusFilter" :options="statusFilterOptions" placeholder="All status" search-placeholder="Search status…" />
-            </div>
-            <Transition name="usr-fade">
-                <button v-if="hasFilters" type="button" class="usr-reset" title="Clear search and filters" @click="resetFilters">
-                    <i class="bi bi-x-circle-fill"></i> Reset
-                    <span class="usr-reset-count">{{ activeFilterCount }}</span>
-                </button>
-            </Transition>
-            <span class="text-muted small ms-auto">{{ filtered.length }} user{{ filtered.length === 1 ? '' : 's' }}</span>
+    <MobilePanel kind="filters">
+    <div class="usr-bar mb-3">
+        <div class="usr-search">
+            <i class="bi bi-search usr-filter-icon"></i>
+            <input v-model="search" type="text" name="user-list-filter" class="form-control form-control-sm" placeholder="Search name, username, email or role…" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" data-lpignore="true" data-1p-ignore />
+        </div>
+        <div :class="['usr-filter', { 'is-active': roleFilter }]">
+            <i class="bi bi-person-badge usr-filter-icon"></i>
+            <SearchSelect v-model="roleFilter" small :options="roleFilterOptions" placeholder="All roles" search-placeholder="Search roles…" />
+        </div>
+        <div :class="['usr-filter', { 'is-active': statusFilter }]">
+            <i class="bi bi-toggle2-on usr-filter-icon"></i>
+            <SearchSelect v-model="statusFilter" small :options="statusFilterOptions" placeholder="All status" search-placeholder="Search status…" />
+        </div>
+        <Transition name="usr-fade">
+            <button v-if="hasFilters" type="button" class="usr-reset" title="Clear search and filters" @click="resetFilters">
+                <i class="bi bi-x-circle-fill"></i> Reset
+                <span class="usr-reset-count">{{ activeFilterCount }}</span>
+            </button>
+        </Transition>
+        <div class="usr-cols ms-md-auto d-flex align-items-center gap-2">
+            <label for="users-per-page" class="text-muted small text-nowrap mb-0">Show</label>
+            <select id="users-per-page" v-model.number="perPage" name="users-per-page" class="form-select form-select-sm usr-per" aria-label="Rows per page">
+                <option :value="10">10</option>
+                <option :value="25">25</option>
+                <option :value="50">50</option>
+            </select>
             <ColumnToggle id="users" :columns="['Name', 'Username', 'Email', 'Role', 'Status', 'Last Login', 'Created By', { label: 'Actions', locked: true }]" />
         </div>
-        </MobilePanel>
-        <div class="card-body p-0 table-responsive">
+    </div>
+    </MobilePanel>
+
+    <div class="card shadow-sm">
+        <div class="card-body p-0 table-responsive" data-nofit>
             <table data-coltoggle="users" class="table table-hover align-middle mb-0" style="min-width:900px;">
-                <thead class="table-light">
+                <thead class="table-dark">
                     <tr>
-                        <th>Name</th>
-                        <th>Username</th>
-                        <th>Email</th>
-                        <th>Role</th>
-                        <th>Status</th>
-                        <th>Last Login</th>
-                        <th>Created By</th>
+                        <th><a href="#" class="th-sort" @click.prevent="sortBy('name')">Name <i :class="['bi', sortIcon('name'), { idle: sortKey !== 'name' }]"></i></a></th>
+                        <th><a href="#" class="th-sort" @click.prevent="sortBy('username')">Username <i :class="['bi', sortIcon('username'), { idle: sortKey !== 'username' }]"></i></a></th>
+                        <th><a href="#" class="th-sort" @click.prevent="sortBy('email')">Email <i :class="['bi', sortIcon('email'), { idle: sortKey !== 'email' }]"></i></a></th>
+                        <th><a href="#" class="th-sort" @click.prevent="sortBy('role')">Role <i :class="['bi', sortIcon('role'), { idle: sortKey !== 'role' }]"></i></a></th>
+                        <th><a href="#" class="th-sort" @click.prevent="sortBy('status')">Status <i :class="['bi', sortIcon('status'), { idle: sortKey !== 'status' }]"></i></a></th>
+                        <th><a href="#" class="th-sort" @click.prevent="sortBy('last_login')">Last Login <i :class="['bi', sortIcon('last_login'), { idle: sortKey !== 'last_login' }]"></i></a></th>
+                        <th><a href="#" class="th-sort" @click.prevent="sortBy('created_by')">Created By <i :class="['bi', sortIcon('created_by'), { idle: sortKey !== 'created_by' }]"></i></a></th>
                         <th class="text-end">Actions</th>
                     </tr>
                 </thead>
                 <tbody>
-                    <tr v-if="!filtered.length"><td colspan="8" class="text-center text-muted py-4">No users match your search.</td></tr>
-                    <tr v-for="u in filtered" :key="u.id" class="usr-click" title="Click to view details" @click="rowClick($event, u)">
+                    <tr v-if="!filtered.length && !isMobile"><td colspan="8" class="text-center text-muted py-4">No users match your search.</td></tr>
+                    <tr v-for="u in visible" :key="u.id" class="usr-click" title="Click to view details" @click="rowClick($event, u)">
                         <td>
                             <div class="d-flex align-items-center gap-2">
                                 <div :class="['rounded-circle d-flex align-items-center justify-content-center fw-bold overflow-hidden', u.avatar_url ? 'bg-white' : 'bg-primary text-white']" :style="u.avatar_url ? 'width:34px;height:34px;font-size:0.85rem;flex-shrink:0;box-shadow:0 0 0 1px var(--card-border-strong, #cbd5e1);' : 'width:34px;height:34px;font-size:0.85rem;flex-shrink:0;'">
@@ -179,7 +235,10 @@ async function destroy(u) {
                         </td>
                         <td class="text-muted small">{{ u.last_login_at ?? '—' }}</td>
                         <td class="text-muted small">{{ u.created_by_name ?? '—' }}</td>
-                        <td class="text-end">
+                        <td class="text-end usr-actions">
+                            <button type="button" class="btn btn-sm btn-outline-secondary me-1" title="View details" aria-label="View details" @click="detailId = u.id">
+                                <i class="bi bi-eye"></i>
+                            </button>
                             <button v-if="u.can_edit" type="button" class="btn btn-sm btn-outline-primary" title="Edit" @click="openEdit(u)">
                                 <i class="bi bi-pencil"></i>
                             </button>
@@ -193,7 +252,19 @@ async function destroy(u) {
                 </tbody>
             </table>
         </div>
+        <!-- Phones: empty state + "Load more" instead of a pager -->
+        <div v-if="isMobile && !filtered.length" class="usr-empty"><i class="bi bi-people"></i> No users match your search.</div>
+        <div v-if="isMobile && filtered.length" class="card-footer bg-transparent text-center">
+            <small class="text-muted d-block mb-2">Showing {{ visible.length }} of {{ filtered.length }}</small>
+            <button v-if="visible.length < filtered.length" type="button" class="btn btn-outline-primary btn-sm w-100" @click="page++">
+                <i class="bi bi-arrow-down-circle"></i> Load more ({{ filtered.length - visible.length }} left)
+            </button>
+        </div>
+        <div v-else-if="filtered.length" class="card-footer d-flex flex-wrap justify-content-between align-items-center gap-2 bg-transparent">
+            <small class="text-muted">Showing {{ rangeText }}</small>
+        </div>
     </div>
+    <Pagination v-if="!isMobile" :page="page" :total-pages="totalPages" :total-rows="totalRows" noun="users" @go="(p) => (page = p)" />
 
     <DeletedPanel v-if="canWrite" :items="deletedUsers" url="/users/restore" noun="user" :detail="(i) => `${i.username} · ${i.email}`" />
 
@@ -278,7 +349,7 @@ async function destroy(u) {
                 <p v-if="!detail.can_edit && !detail.can_manage" class="text-muted small mt-3 mb-0"><i class="bi bi-lock"></i> You do not have permission to change this user.</p>
             </div>
 
-            <div class="modal-footer">
+            <div class="modal-footer usr-foot">
                 <button v-if="detail.can_manage && !detail.is_me" type="button" class="btn btn-clear btn-sm me-auto" :disabled="toggling === detail.id" @click="destroy(detail)">
                     <i class="bi bi-trash3"></i> Delete
                 </button>
@@ -294,12 +365,21 @@ async function destroy(u) {
 
 <style>
 .usr-click { cursor: pointer; }
+/* Sortable column headers. */
+.th-sort { color: inherit; text-decoration: none; white-space: nowrap; }
+.th-sort:hover { text-decoration: underline; }
+.th-sort .bi.idle { opacity: .35; font-size: .75em; }
 .usr-avatar { flex: 0 0 56px; width: 56px; height: 56px; border-radius: 50%; overflow: hidden; display: flex; align-items: center; justify-content: center; font-size: 1.4rem; font-weight: 700; color: #fff; background: linear-gradient(135deg, var(--accent), var(--accent-2)); }
 .min-w-0 { min-width: 0; }
 /* Filter pills: same pill look/height as the search box; accent-tinted while a filter is applied. */
-.usr-filter { position: relative; width: 170px; flex: 0 0 170px; }
+.usr-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.usr-per { width: 72px; border-radius: 999px; border: 1px solid #c3cde3; box-shadow: none; }
+.usr-search { position: relative; flex: 0 1 300px; min-width: 200px; }
+.usr-search .form-control { border-radius: 999px; padding: .25rem .9rem .25rem 2.2rem; font-size: .875rem; border: 1px solid #c3cde3; box-shadow: none; }
+.usr-search .form-control:focus { border-color: var(--accent); }
+.usr-filter { position: relative; width: 150px; flex: 0 0 150px; }
 .usr-filter-icon { position: absolute; left: 14px; top: 50%; transform: translateY(-50%); z-index: 1; color: #94a3b8; font-size: .9rem; pointer-events: none; }
-.usr-filter .form-select { border-radius: 999px; padding: .32rem 2rem .32rem 2.2rem; font-size: .875rem; font-weight: 500; border: 1px solid #c3cde3; background-color: var(--card-bg); color: var(--text-main); box-shadow: none; transition: border-color .15s, background-color .15s; }
+.usr-filter .form-select { border-radius: 999px; padding: .25rem 2rem .25rem 2.2rem; font-size: .875rem; min-height: 0; font-weight: 500; border: 1px solid #c3cde3; background-color: var(--card-bg); color: var(--text-main); box-shadow: none; transition: border-color .15s, background-color .15s; }
 .usr-filter .form-select:hover { border-color: #8fa3cc; }
 .usr-filter .form-select:focus { border-color: var(--accent); }
 .usr-filter.is-active .form-select { border-color: var(--accent); background-color: rgba(var(--accent-rgb), .08); color: var(--accent); font-weight: 600; }
@@ -309,5 +389,29 @@ async function destroy(u) {
 .usr-reset-count { min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; background: var(--accent); color: #fff; font-size: .7rem; line-height: 18px; text-align: center; }
 .usr-fade-enter-active, .usr-fade-leave-active { transition: opacity .15s, transform .15s; }
 .usr-fade-enter-from, .usr-fade-leave-to { opacity: 0; transform: scale(.94); }
-@media (max-width: 768px) { .usr-filter { flex: 1 1 calc(50% - 5px); width: auto; } }
+@media (max-width: 768px) {
+    .usr-search { flex: 1 1 100%; }
+    .usr-filter { flex: 1 1 calc(50% - 5px); width: auto; }
+    .usr-cols { margin-left: auto; }
+}
+.usr-empty { padding: 1.5rem 1rem; text-align: center; color: var(--bs-secondary-color, #6c757d); font-size: .9rem; }
+.usr-empty .bi { display: block; font-size: 1.6rem; margin-bottom: .35rem; opacity: .6; }
+@media (max-width: 767.98px) {
+    /* Modals (details / add / edit): buttons share the row and fill the width; Delete takes its own row. */
+    .usr-foot { flex-wrap: wrap; gap: 8px; }
+    .usr-foot .btn { flex: 1 1 0; white-space: nowrap; margin: 0 !important; }
+    .usr-foot .me-auto { flex: 1 1 100%; }
+    /* Add User: compact pill, same family as the other mobile header buttons. */
+    .usr-add { height: 26px; min-height: 0; padding: 0 .7rem; font-size: .72rem; font-weight: 600; border-radius: 999px; display: inline-flex; align-items: center; gap: .3rem; white-space: nowrap; }
+    /* Cards: "Username" contains "name", which the global card CSS treats as the title, so it lost its label. Show it as a normal labelled field. */
+    .page-content table[data-coltoggle="users"] > tbody > tr > td[data-label="Username"] { grid-column: auto !important; font-size: inherit !important; font-weight: 500 !important; letter-spacing: 0 !important; }
+    .page-content table[data-coltoggle="users"] > tbody > tr > td[data-label="Username"]::before { display: block !important; }
+    /* Row actions: small icon buttons on the right of the card. */
+    .usr-actions { flex-direction: row !important; justify-content: flex-end; gap: .4rem; }
+    .usr-actions .btn { width: 28px; height: 24px; font-size: .75rem; margin: 0 !important; padding: 0; display: inline-flex; align-items: center; justify-content: center; border-radius: 7px; }
+    .usr-actions .btn .bi { font-size: .75rem; }
+    .usr-actions { gap: .3rem; }
+    .usr-click td:first-child [style*="width:34px"] { width: 28px !important; height: 28px !important; font-size: .75rem !important; }
+    .usr-click .form-switch .form-check-input { transform: scale(.85); }
+}
 </style>

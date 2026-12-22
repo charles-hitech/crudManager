@@ -5,7 +5,9 @@ namespace App\Support;
 use App\Jobs\SendPushJob;
 use App\Models\User;
 use App\Support\Push\PushProviders;
+use Illuminate\Support\Collection;
 use Modules\Company\Services\CurrentCompany;
+use Modules\Settings\Models\AppNotification;
 use Modules\Settings\Models\PushDevice;
 
 /**
@@ -18,9 +20,9 @@ final class PushNotifier
     public const SEND_NOW_MAX = 10;
 
     /**
-     * @param string   $event     key of PushSettings::EVENTS
-     * @param int|null $companyId only users who may use that company get it; null = every eligible user
-     * @param string|null $level  critical|high|normal for this one alert (e.g. an attack that escalates); null = the event's own level
+     * @param  string  $event  key of PushSettings::EVENTS
+     * @param  int|null  $companyId  only users who may use that company get it; null = every eligible user
+     * @param  string|null  $level  critical|high|normal for this one alert (e.g. an attack that escalates); null = the event's own level
      */
     public static function notify(string $event, ?int $companyId, string $title, string $body, string $url = '/', ?string $level = null): int
     {
@@ -31,7 +33,7 @@ final class PushNotifier
             // The bell inbox fills whenever the event is on (it needs no device and no keys).
             $users = self::recipients($companyId, $event);
             try {
-                \Modules\Settings\Models\AppNotification::addFor($users->keys(), $event, $title, $body, $url);
+                AppNotification::addFor($users->keys(), $event, $title, $body, $url);
             } catch (\Throwable $e) {
                 report($e); // e.g. the inbox table is not migrated yet: the device pushes below must still go out
             }
@@ -53,6 +55,7 @@ final class PushNotifier
             $count = 0;
             foreach ($devices as $device) {
                 $message = ['title' => $title, 'body' => $body, 'url' => $url, 'tag' => $event, 'sound' => $lv ? PushSettings::soundForLevel($lv) : PushSettings::soundFor($event), 'level' => $lv ?: PushSettings::levelOf($event)];
+                $message['sound_url'] = PushSettings::soundUrls()[$message['sound']] ?? ''; // lets an open page (even signed out) play an uploaded file
                 if ($device->signed_out_at) {
                     // The user signed out here but kept alerts on: no details on a lock screen / shared PC, the click opens sign in.
                     $message['title'] = 'New alert';
@@ -63,6 +66,7 @@ final class PushNotifier
                     $now ? SendPushJob::dispatchSync($device->id, $message) : SendPushJob::dispatch($device->id, $message);
                 } catch (\Throwable $e) {
                     report($e); // one bad device must not stop the others
+
                     continue;
                 }
                 $count++;
@@ -102,7 +106,7 @@ final class PushNotifier
      * Active users the event goes to: its recipient set (everyone / roles / chosen users, see PushSettings::recipientSet),
      * and for a company event only those who may use that company (null company = no company filter).
      *
-     * @return \Illuminate\Support\Collection<int, User> keyed by id
+     * @return Collection<int, User> keyed by id
      */
     public static function recipients(?int $companyId, ?string $event = null)
     {

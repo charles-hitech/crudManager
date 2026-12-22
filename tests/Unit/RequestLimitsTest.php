@@ -3,6 +3,7 @@
 namespace Tests\Unit;
 
 use App\Support\RequestLimits;
+use Modules\Settings\Models\AppSetting;
 use PHPUnit\Framework\TestCase;
 
 class RequestLimitsTest extends TestCase
@@ -27,7 +28,7 @@ class RequestLimitsTest extends TestCase
         $this->assertSame(['rl_login', 'rl_sensitive', 'rl_monitor', 'rl_general'], RequestLimits::keys());
         foreach (RequestLimits::GROUPS as [$key, $default]) {
             $this->assertGreaterThanOrEqual(RequestLimits::MIN, $default);
-            $this->assertContains($key, \Modules\Settings\Models\AppSetting::GLOBAL_KEYS);
+            $this->assertContains($key, AppSetting::GLOBAL_KEYS);
         }
     }
 }

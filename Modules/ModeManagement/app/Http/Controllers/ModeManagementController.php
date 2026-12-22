@@ -26,14 +26,10 @@ use Modules\Core\Tenancy\TenantManager;
 class ModeManagementController extends Controller
 {
     /**
-     * All mode-scoped tables cleared by a reset, exactly as legacy
-     * mode-reset.php enumerated them. settings,
-     * account_mappings, users, and modes itself are deliberately NOT
-     * in this list — preserved across a reset, per legacy behavior.
+     * Mode-scoped tables cleared by a reset (only those that exist and have a `mode` column are touched).
+     * settings, users, and modes itself are deliberately NOT in this list: they are preserved across a reset.
      */
     private const RESETTABLE_TABLES = [
-        'sync_log',
-        'sync_state',
         'api_payloads',
     ];
 
@@ -86,7 +82,7 @@ class ModeManagementController extends Controller
             return redirect('/mode')->with('flash_message', 'Invalid mode name.')->with('flash_type', 'danger');
         }
 
-        // Turning cron on/off decides whether syncs run by themselves, so the user must confirm with the master password.
+        // Turning cron on/off decides whether scheduled jobs run by themselves, so the user must confirm with the master password.
         if ($denied = RequireMasterPin::verify($request)) {
             return $denied;
         }
@@ -127,7 +123,11 @@ class ModeManagementController extends Controller
 
         try {
             TenantManager::connection()->transaction(function () use ($targetMode, &$deleted) {
+                $schema = TenantManager::schema();
                 foreach (self::RESETTABLE_TABLES as $table) {
+                    if (! $schema->hasTable($table) || ! $schema->hasColumn($table, 'mode')) {
+                        continue;
+                    }
                     $count = CompanyDB::table($table, true)->where('mode', $targetMode)->count();
                     if ($count > 0) {
                         CompanyDB::table($table, true)->where('mode', $targetMode)->delete();

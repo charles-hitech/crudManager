@@ -2,20 +2,15 @@
 import PageTitle from '@/Components/PageTitle.vue';
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import AppModal from '@/Components/AppModal.vue';
-import { Head, router, usePage } from '@inertiajs/vue3';
-import { useRealtime } from '@/composables/useRealtime';
+import { router } from '@inertiajs/vue3';
 import SmartLink from '@/Components/SmartLink.vue';
 
 const props = defineProps({
-    erplyConnected: Boolean,
-    erplyCompany: String,
-    shopifyVersionAlert: { type: Object, default: null },
-    shopify: { type: Object, default: () => ({ connected: false, shop: null, totals: {}, entities: [] }) },
-    todayStats: Object,
-    syncStates: Array,
-    recentLogs: Array,
+    stats: { type: Object, default: () => ({ users: 0, companies: 0, activityToday: 0, errorsToday: 0 }) },
+    recentLogs: { type: Array, default: () => [] },
     widgets: { type: Array, default: () => [] }, // enabled widget ids, in display order (Settings -> Dashboard Widgets)
-    syncRuns: { type: Array, default: () => [] },
+    activityRuns: { type: Array, default: () => [] },
+    widgetStyle: { type: Object, default: () => ({ cards: {}, blocks: { overview: 'Overview' }, order: ['overview'] }) }, // names / icons / colours edited in Settings > Dashboard Widgets
     customWidgets: { type: Array, default: () => [] }, // UI-built widget definitions (enabled only)
     customData: { type: Object, default: () => ({}) }, // resolved data per custom widget id
     autoRefresh: { type: Boolean, default: true },
@@ -29,26 +24,18 @@ const updatedAt = ref(new Date());
 const clock = (d) => d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', second: '2-digit', hour12: true });
 const every = computed(() => (props.refreshSeconds >= 60 ? props.refreshSeconds / 60 + ' min' : props.refreshSeconds + ' sec'));
 
-function refresh(fromSocket = false) {
+function refresh() {
     // Skip while the tab is in the background or a refresh is still running.
-    // Timer ticks are also skipped while the websocket is connected (it pushes the changes instead).
     if (refreshing.value || document.hidden) return;
-    if (!fromSocket && connected.value) return;
     refreshing.value = true;
     router.reload({
-        only: ['todayStats', 'syncStates', 'recentLogs', 'shopify', 'syncRuns', 'customData', 'erplyConnected', 'erplyCompany'],
+        only: ['stats', 'recentLogs', 'activityRuns', 'customData'],
         preserveScroll: true,
         preserveState: true,
         onSuccess: () => (updatedAt.value = new Date()),
         onFinish: () => (refreshing.value = false),
     });
 }
-
-// ---- Live updates over Reverb (company-wise private channel); the timer below is only the fallback ----
-const page = usePage();
-const rtChannel = computed(() => page.props.realtime?.channel);
-const rtEnabled = computed(() => !!page.props.realtime?.enabled);
-const { connected } = useRealtime(rtChannel, ['.SyncActivity', '.CronStatusChanged'], () => refresh(true), { enabled: rtEnabled });
 
 let timer = null;
 const stop = () => {
@@ -61,7 +48,7 @@ const start = () => {
 };
 const onVisible = () => {
     // Catch up immediately when returning to the tab.
-    if (!document.hidden && (auto.value || connected.value)) refresh(true);
+    if (!document.hidden && auto.value) refresh();
 };
 watch(() => [props.autoRefresh, props.refreshSeconds], start);
 onMounted(() => {
@@ -73,10 +60,8 @@ onBeforeUnmount(() => {
     document.removeEventListener('visibilitychange', onVisible);
 });
 
-// ---- Details modals (rows are clickable) ----
-const syncDetail = ref(null); // a "Last Sync Times" row
+// ---- Details modal (rows are clickable) ----
 const logDetail = ref(null); // a "Recent Activity" row
-const openSync = (s) => (syncDetail.value = s);
 const openLog = (l) => (logDetail.value = l);
 const hasContext = (c) => c !== null && c !== undefined && c !== '' && !(typeof c === 'object' && !Object.keys(c).length);
 const ctxText = (c) => (typeof c === 'string' ? c : JSON.stringify(c, null, 4));
@@ -103,90 +88,55 @@ function copyCtx(c) {
     if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(text).then(done).catch(legacy);
     else legacy();
 }
-// "Last run" = the newer of the entity's own last sync and the last run of the cron job that feeds it.
-const lastOf = (s) => {
-    const a = s.last_sync_at;
-    const c = s.cron?.last?.at_raw;
-    if (c && (!a || c > a)) return { at: c, via: 'cron' };
-    return a ? { at: a, via: 'sync' } : null;
-};
-const syncHealth = (s) => {
-    if (!lastOf(s)) return { text: 'Never run', cls: 'secondary' };
-    if (s.totals?.failed > 0 && s.recent?.[0]?.status === 'failed') return { text: 'Last run failed', cls: 'danger' };
-    return { text: 'Up to date', cls: 'success' };
-};
-const statusBadge = (st) => ({ success: 'success', failed: 'danger', pending: 'warning', skipped: 'secondary' })[st] ?? 'secondary';
-const dirText = (d) => String(d ?? '').replaceAll('_', ' → ');
-
-// Only the 8 most recently run entities are listed (no inner scrolling); the rest are on Sync Management.
-const SHOW_ROWS = 8;
-const shownStates = computed(() =>
-    [...props.syncStates]
-        .sort((a, b) => String(lastOf(b)?.at ?? '').localeCompare(String(lastOf(a)?.at ?? '')) || String(a.entity_type).localeCompare(String(b.entity_type)))
-        .slice(0, SHOW_ROWS),
-);
 
 const levelClass = (level) => 'lvl lvl-' + (['error', 'warning', 'info', 'debug'].includes(level) ? level : 'debug');
 const limit = (s, n = 80) => (s && s.length > n ? s.slice(0, n - 3) + '...' : s);
-const nice = (s) => (s ? s.replaceAll('_', ' ').replace(/^./, (c) => c.toUpperCase()) : '');
 
 const isOn = (id) => props.widgets.includes(id);
 const pos = (id) => props.widgets.indexOf(id);
 const byPos = (cards) => cards.filter((c) => isOn(c.id)).sort((a, b) => pos(a.id) - pos(b.id));
 
-const allSyncCards = computed(() => [
-    props.erplyConnected
-        ? { id: 'erply_connection', label: 'ERPLY connection', value: 'Connected', small: true, name: props.erplyCompany || 'Account linked', nameIcon: 'bi-building', icon: 'bi-shop', href: '/settings', tone: 'success' }
-        : { id: 'erply_connection', label: 'ERPLY connection', value: 'Not configured', small: true, sub: 'Open settings to connect', icon: 'bi-shop-window', href: '/settings', tone: 'danger' },
-    { id: 'todays_syncs', label: "Today's syncs", value: props.todayStats.total, sub: 'runs today', icon: 'bi-arrow-repeat', href: '/sync-history', tone: 'primary' },
-    { id: 'sync_success', label: 'Successful', value: props.todayStats.success, sub: 'completed today', icon: 'bi-check-circle', href: '/sync-history', tone: 'success' },
-    { id: 'sync_failed', label: 'Failed', value: props.todayStats.failed, sub: 'need attention', icon: 'bi-x-circle', href: '/sync-history', tone: 'danger' },
+// Names / icons / colours edited in Settings > Dashboard Widgets
+const styled = (c) => {
+    const o = props.widgetStyle?.cards?.[c.id];
+    return o ? { ...c, label: o.title || c.label, sub: c.sub ? (o.sub || c.sub) : c.sub, icon: o.icon ? 'bi-' + o.icon : c.icon, ovTone: o.tone || null } : c;
+};
+const allCards = computed(() => [
+    { id: 'users_total', label: 'Users', value: props.stats.users, icon: 'bi-people', href: '/users', tone: 'primary' },
+    { id: 'companies_total', label: 'Companies', value: props.stats.companies, icon: 'bi-building', href: '/companies', tone: 'primary' },
+    { id: 'activity_today', label: 'Activity today', value: props.stats.activityToday, sub: 'log entries today', icon: 'bi-lightning', href: '/logs', tone: 'success' },
+    { id: 'errors_today', label: 'Errors today', value: props.stats.errorsToday, sub: 'need attention', icon: 'bi-exclamation-triangle', href: '/logs', tone: 'danger' },
 ]);
-const syncCards = computed(() => byPos(allSyncCards.value));
-// Failed / Pending cards with nothing to act on are shown muted; they turn colored only when the number is above 0.
+// Error cards with nothing to act on are shown muted; they turn colored only when the number is above 0.
 const isZero = (c) => ['danger', 'warning'].includes(c.tone) && !c.small && Number(c.value) === 0;
-const hasRuns = computed(() => props.syncRuns.some((d) => d.success + d.failed > 0));
-const pushPct = (p) => (pushParts.value.total ? Math.round((p.value / pushParts.value.total) * 100) : 0);
-const spIcon = { products: 'bi-box-seam', inventory: 'bi-boxes', orders: 'bi-bag-check', customers: 'bi-people', suppliers: 'bi-truck' };
-const spPct = (e, k) => (e.total ? Math.round((e[k] / e.total) * 100) : 0);
-const allShopifyCards = computed(() => {
-    const s = props.shopify ?? {};
-    const t = s.totals ?? {};
-    return [
-        s.connected
-            ? { id: 'shopify_connection', label: 'Shopify connection', value: 'Connected', small: true, name: s.shop || 'Store linked', nameIcon: 'bi-bag-check', icon: 'bi-bag-check', href: '/settings', tone: 'success' }
-            : { id: 'shopify_connection', label: 'Shopify connection', value: 'Not configured', small: true, sub: 'Open settings to connect', icon: 'bi-bag-x', href: '/settings', tone: 'danger' },
-        { id: 'shopify_total', label: 'Total', value: t.total ?? 0, sub: 'all records', icon: 'bi-boxes', href: '/shopify', tone: 'primary' },
-        { id: 'shopify_pending', label: 'Pending', value: t.pending ?? 0, sub: 'waiting to push', icon: 'bi-hourglass-split', href: '/shopify', tone: 'warning' },
-        { id: 'shopify_synced', label: 'Synced', value: t.synced ?? 0, sub: 'pushed to Shopify', icon: 'bi-check2-circle', href: '/shopify', tone: 'success' },
-        { id: 'shopify_failed', label: 'Failed', value: t.failed ?? 0, sub: 'need attention', icon: 'bi-exclamation-triangle', href: '/shopify', tone: 'danger' },
-    ];
+const hasRuns = computed(() => props.activityRuns.some((d) => d.ok + d.bad > 0));
+// Per-widget edits from Settings > Dashboard Widgets: name, icon, accent colour and chart colours.
+const ov = (id) => props.widgetStyle?.cards?.[id] ?? {};
+const wTitle = (id, d) => ov(id).title || d;
+const wIcon = (id, d) => (ov(id).icon ? 'bi-' + ov(id).icon : d);
+const wTone = (id) => (ov(id).tone ? 'wt-' + ov(id).tone : '');
+const wColor = (id, k, d) => ov(id).colors?.[k] || d;
+const runColors = computed(() => ({ ok: wColor('activity_chart', 'ok', '#10b981'), bad: wColor('activity_chart', 'bad', '#ef4444') }));
+// Big numbers: thousands separators, and a smaller font once the number gets long so a tile never breaks.
+const num = (v) => (typeof v === 'number' ? v.toLocaleString() : v);
+const numSize = (v) => { const n = String(num(v) ?? '').length; return n >= 10 ? 'kpi-value-xl' : n >= 7 ? 'kpi-value-lg' : ''; };
+// Block layout: headline cards, then compact tiles. Order inside a block = Settings > Dashboard Widgets.
+const bySettings = (cards) => [...cards].sort((a, b) => pos(a.id) - pos(b.id));
+const band = (cards) => ({ hero: null, heads: [], stats: bySettings(cards).map(styled) });
+const blocks = computed(() => {
+    const all = { overview: band(byPos(allCards.value)) };
+    const order = props.widgetStyle?.order ?? Object.keys(all); // block order = Settings > Dashboard Widgets
+    return order.filter((k) => all[k]).map((k) => ({ key: k, band: all[k] })).filter((b) => b.band.stats.length);
 });
-const shopifyCards = computed(() => byPos(allShopifyCards.value));
+// One colour for every stat card; only an error card with a count above 0 stays red
+const statTone = (c) => c.ovTone || (c.id.startsWith('errors_') ? c.tone : 'primary');
 
 // ---- Charts (plain SVG, no chart library) ----
-const runsMax = computed(() => Math.max(1, ...props.syncRuns.map((d) => d.success + d.failed)));
+const runsMax = computed(() => Math.max(1, ...props.activityRuns.map((d) => d.ok + d.bad)));
 const barH = (n) => Math.round((n / runsMax.value) * 100);
-const pushParts = computed(() => {
-    const t = props.shopify?.totals ?? {};
-    const parts = [
-        { key: 'synced', label: 'Synced', value: t.synced ?? 0, color: '#10b981' },
-        { key: 'pending', label: 'Pending', value: t.pending ?? 0, color: '#f59e0b' },
-        { key: 'failed', label: 'Failed', value: t.failed ?? 0, color: '#ef4444' },
-    ];
-    const total = parts.reduce((a, p) => a + p.value, 0);
-    const C = 2 * Math.PI * 40;
-    let off = 0;
-    return {
-        total,
-        items: parts.map((p) => {
-            const len = total ? (p.value / total) * C : 0;
-            const seg = { ...p, dash: len + ' ' + (C - len), offset: -off };
-            off += len;
-            return seg;
-        }),
-    };
-});
+
+// Columns per section follow the number of cards, so every row is filled edge to edge (last row stretches)
+const fit = (n) => ({ "--cols": n <= 5 ? n : n === 6 ? 3 : 4 });
 
 // ---- UI-built (custom) widgets ----
 const cdata = (w) => props.customData?.[w.id] ?? {};
@@ -218,39 +168,21 @@ function donutOf(items) {
     };
 }
 
-// Last Sync + Recent Activity share a row: split 5/7 when both show, full width when alone.
-const syncCol = computed(() => (isOn('recent_activity') ? 'col-lg-5' : 'col-12'));
-const recentCol = computed(() => (isOn('last_sync_times') ? 'col-lg-7' : 'col-12'));
-const chartCol = (id) => (isOn(id === 'sync_runs_chart' ? 'shopify_push_chart' : 'sync_runs_chart') ? 'col-lg-6' : 'col-12');
+// Charts / tables share a row: Recent Activity next to the chart when both show, full width when alone.
+const chartCol = computed(() => (isOn('recent_activity') ? 'col-lg-5' : 'col-12'));
+const recentCol = computed(() => (isOn('activity_chart') ? 'col-lg-7' : 'col-12'));
 </script>
 
 <template>
 
-    <div v-if="shopifyVersionAlert" :class="['alert d-flex align-items-start gap-2 py-2 mb-3', shopifyVersionAlert.status === 'retired' ? 'alert-danger' : 'alert-warning']" role="alert">
-        <i :class="['bi mt-1', shopifyVersionAlert.status === 'retired' ? 'bi-x-octagon-fill' : 'bi-exclamation-triangle-fill']"></i>
-        <div>
-            <template v-if="shopifyVersionAlert.status === 'retired'">
-                Shopify API <strong>{{ shopifyVersionAlert.current }}</strong> is no longer supported (retired {{ shopifyVersionAlert.retires_on }}).
-            </template>
-            <template v-else-if="shopifyVersionAlert.status === 'ending_soon'">
-                Shopify API <strong>{{ shopifyVersionAlert.current }}</strong> will be retired on {{ shopifyVersionAlert.retires_on }}.
-            </template>
-            <template v-else>
-                A newer Shopify API version (<strong>{{ shopifyVersionAlert.latest }}</strong>) is available; you are on {{ shopifyVersionAlert.current }}.
-            </template>
-            <SmartLink href="/settings" class="ms-1">Review in Settings → Shopify</SmartLink>
-        </div>
-    </div>
-
     <div class="d-flex justify-content-between align-items-start flex-wrap gap-2 mb-4">
         <div>
             <PageTitle />
-            <p class="text-muted mb-0">Overview of your system.</p>
+            <p class="text-muted mb-0">Overview of your workspace.</p>
         </div>
         <div class="dash-status" :title="auto ? 'Refreshes automatically (set in Settings)' : 'Auto refresh is off (turn it on in Settings)'">
-            <span :class="['dash-dot', { on: auto || connected, busy: refreshing }]"></span>
-            <span v-if="connected"><strong>Live</strong> · real-time updates</span>
-            <span v-else-if="auto"><strong>Live</strong> · refreshes every {{ every }}</span>
+            <span :class="['dash-dot', { on: auto, busy: refreshing }]"></span>
+            <span v-if="auto"><strong>Live</strong> · refreshes every {{ every }}</span>
             <span v-else><strong>Auto refresh off</strong></span>
             <span class="dash-sep">|</span>
             <span class="dash-time">Updated {{ clock(updatedAt) }}</span>
@@ -261,105 +193,62 @@ const chartCol = (id) => (isOn(id === 'sync_runs_chart' ? 'shopify_push_chart' :
         All dashboard widgets are hidden. <SmartLink href="/settings/dashboard-widgets">Choose widgets in Settings</SmartLink>.
     </p>
 
-    <h6 v-if="syncCards.length" class="dash-section">Sync overview</h6>
-    <div v-if="syncCards.length" class="dash-kpis mb-4">
-        <SmartLink v-for="c in syncCards" :key="c.label" :href="c.href" :class="['kpi', 'kpi-' + c.tone, { 'kpi-zero': isZero(c) }]">
-            <span class="kpi-icon"><i :class="['bi', c.icon]"></i></span>
-            <span class="kpi-text">
-                <span class="kpi-label">{{ c.label }}</span>
-                <span :class="['kpi-value', { 'kpi-value-sm': c.small }]"><i v-if="c.small" class="kpi-dot"></i>{{ c.value }}</span>
-                <span v-if="c.name" class="kpi-name">{{ c.name }}</span>
-                <span v-else-if="c.sub" class="kpi-sub">{{ c.sub }}</span>
-            </span>
-        </SmartLink>
-    </div>
-
-    <h6 v-if="shopifyCards.length" class="dash-section">Shopify sync</h6>
-    <div v-if="shopifyCards.length" class="dash-kpis dash-kpis-5 mb-4">
-        <SmartLink v-for="c in shopifyCards" :key="c.label" :href="c.href" :class="['kpi', 'kpi-' + c.tone, { 'kpi-zero': isZero(c) }]">
-            <span class="kpi-icon"><i :class="['bi', c.icon]"></i></span>
-            <span class="kpi-text">
-                <span class="kpi-label">{{ c.label }}</span>
-                <span :class="['kpi-value', { 'kpi-value-sm': c.small }]"><i v-if="c.small" class="kpi-dot"></i>{{ c.value }}</span>
-                <span v-if="c.name" class="kpi-name">{{ c.name }}</span>
-                <span v-else-if="c.sub" class="kpi-sub">{{ c.sub }}</span>
-            </span>
-        </SmartLink>
-    </div>
-
+    <template v-for="blk in blocks" :key="blk.key">
+        <h6 class="dash-section">{{ widgetStyle.blocks[blk.key] }}</h6>
+        <div class="dash-band mb-4">
+            <div v-if="blk.band.hero || blk.band.heads.length" class="dash-band-head">
+                <SmartLink v-if="blk.band.hero" :href="blk.band.hero.href" :class="['kpi', 'kpi-hero', 'kpi-' + blk.band.hero.tone]">
+                    <span :class="['kpi-icon', { 'kpi-icon-logo': blk.band.hero.img }]"><img v-if="blk.band.hero.img" :class="['kpi-logo', { 'kpi-logo-square': blk.band.hero.square }]" :src="blk.band.hero.img" alt="" /><i v-else :class="['bi', blk.band.hero.icon]"></i></span>
+                    <span class="kpi-text">
+                        <span class="kpi-label">{{ blk.band.hero.label }}</span>
+                        <span :class="['kpi-value', { 'kpi-value-sm': blk.band.hero.small }]"><i v-if="blk.band.hero.small" class="kpi-dot"></i>{{ blk.band.hero.value }}</span>
+                        <span v-if="blk.band.hero.name" class="kpi-name">{{ blk.band.hero.name }}</span>
+                        <span v-else-if="blk.band.hero.sub" class="kpi-sub">{{ blk.band.hero.sub }}</span>
+                    </span>
+                </SmartLink>
+                <SmartLink v-for="h in blk.band.heads" :key="h.id" :href="h.href" :class="['kpi', 'kpi-head', 'kpi-' + statTone(h), { 'kpi-zero': isZero(h) }]">
+                    <span :class="['kpi-icon', { 'kpi-icon-logo': h.img }]"><img v-if="h.img" :class="['kpi-logo', { 'kpi-logo-square': h.square }]" :src="h.img" alt="" /><i v-else :class="['bi', h.icon]"></i></span>
+                    <span class="kpi-text">
+                        <span class="kpi-label">{{ h.label }}</span>
+                        <span :class="['kpi-value', numSize(h.value)]">{{ num(h.value) }}</span>
+                        <span v-if="h.sub" class="kpi-sub">{{ h.sub }}</span>
+                    </span>
+                </SmartLink>
+            </div>
+            <div v-if="blk.band.stats.length" class="dash-band-stats">
+                <component :is="c.href ? SmartLink : 'div'" v-for="c in blk.band.stats" :key="c.id" v-bind="c.href ? { href: c.href } : {}" :class="['kpi', 'kpi-' + statTone(c), { 'kpi-zero': isZero(c) }]">
+                    <span class="kpi-icon"><i :class="['bi', c.icon]"></i></span>
+                    <span class="kpi-text">
+                        <span class="kpi-label">{{ c.lastText && !widgetStyle?.cards?.[c.id]?.title ? tileName(c.label) : c.label }}</span>
+                        <span :class="['kpi-value', numSize(c.value)]">{{ num(c.value) }}</span>
+                        <span v-if="c.sub && !c.lastText" class="kpi-sub">{{ c.sub }}</span>
+                        <span v-if="c.lastText" class="kpi-sub kpi-last">{{ c.lastText }}</span>
+                    </span>
+                </component>
+            </div>
+        </div>
+    </template>
     <h6 v-if="customCards.length" class="dash-section">Custom</h6>
-    <div v-if="customCards.length" class="dash-kpis mb-4">
-        <component :is="c.href ? SmartLink : 'div'" v-for="c in customCards" :key="c.id" v-bind="c.href ? { href: c.href } : {}" :class="['kpi', 'kpi-' + c.tone]">
+    <div v-if="customCards.length" class="dash-kpis dash-fit mb-4" :style="fit(customCards.length)">
+        <component :is="c.href ? SmartLink : 'div'" v-for="c in customCards" :key="c.id" v-bind="c.href ? { href: c.href } : {}" :class="['kpi', 'kpi-primary']">
             <span class="kpi-icon"><i :class="['bi', c.icon]"></i></span>
             <span class="kpi-text">
                 <span class="kpi-label">{{ c.label }}</span>
-                <span class="kpi-value">{{ c.value }}</span>
+                <span :class="['kpi-value', numSize(c.value)]">{{ num(c.value) }}</span>
             </span>
         </component>
     </div>
 
     <div class="row g-3 mb-4">
-    <div v-if="isOn('shopify_push_status') && shopify.connected" class="col-12" :style="{ order: pos('shopify_push_status') }">
-    <div class="card">
-        <div class="card-header dash-card-head d-flex justify-content-between align-items-center py-2">
-            <span class="fw-semibold"><i class="bi bi-bag"></i> Shopify Push Status</span>
-            <SmartLink href="/shopify" class="dash-viewall">View all <i class="bi bi-arrow-right"></i></SmartLink>
-        </div>
-        <div class="sp-head">
-            <span>Type</span><span>Progress</span><span class="sp-c">Pending</span><span class="sp-c">Synced</span><span class="sp-c">Failed</span><span>Last push</span>
-        </div>
-        <SmartLink v-for="e in shopify.entities" :key="e.entity" :href="'/shopify/' + e.entity" class="sp-row">
-            <span class="sp-type"><i :class="['bi', spIcon[e.entity] || 'bi-box']"></i>{{ e.label }}</span>
-            <span class="sp-prog">
-                <span class="sp-bar"><span class="sp-fill ok" :style="{ width: spPct(e, 'synced') + '%' }"></span><span class="sp-fill warn" :style="{ width: spPct(e, 'pending') + '%' }"></span><span class="sp-fill bad" :style="{ width: spPct(e, 'failed') + '%' }"></span></span>
-                <small>{{ spPct(e, 'synced') }}% synced · {{ e.total.toLocaleString() }} records</small>
-            </span>
-            <span class="sp-c"><span :class="['sp-pill warn', { zero: !e.pending }]">{{ e.pending.toLocaleString() }}</span></span>
-            <span class="sp-c"><span :class="['sp-pill ok', { zero: !e.synced }]">{{ e.synced.toLocaleString() }}</span></span>
-            <span class="sp-c"><span :class="['sp-pill bad', { zero: !e.failed }]">{{ e.failed.toLocaleString() }}</span></span>
-            <span class="sp-last"><template v-if="e.last_synced_at"><i class="bi bi-clock-history"></i> {{ e.last_synced_at }}</template><span v-else class="dash-never">Never</span></span>
-        </SmartLink>
-    </div>
-    </div>
-
-        <div v-if="isOn('last_sync_times')" :class="syncCol" :style="{ order: pos('last_sync_times') }">
+        <div v-if="isOn('recent_activity')" :class="[recentCol, wTone('recent_activity')]" :style="{ order: pos('recent_activity') }">
             <div class="card h-100">
                 <div class="card-header dash-card-head d-flex justify-content-between align-items-center py-2">
-                    <span class="fw-semibold"><i class="bi bi-clock-history"></i> Last Sync Times</span>
-                    <SmartLink href="/sync-history" class="dash-viewall">View all <i class="bi bi-arrow-right"></i></SmartLink>
-                </div>
-                <div class="card-body p-0 table-responsive dash-scroll">
-                    <p v-if="!syncStates.length" class="text-muted text-center py-4 mb-0">No sync data yet.</p>
-                    <table v-else class="table table-sm table-hover align-middle mb-0 dash-table">
-                        <thead class="dash-thead"><tr><th>Type</th><th>Direction</th><th>Last Run</th><th class="text-end">Records</th></tr></thead>
-                        <tbody>
-                            <tr v-for="state in shownStates" :key="state.entity_type + state.direction" class="dash-click" title="Click to view details" @click="openSync(state)">
-                                <td class="fw-medium">{{ nice(state.entity_type) }}</td>
-                                <td><small class="text-muted">{{ state.direction.replaceAll('_', ' → ') }}</small></td>
-                                <td>
-                                    <template v-if="lastOf(state)">
-                                        <small>{{ lastOf(state).at }}</small>
-                                        <i v-if="lastOf(state).via === 'cron'" class="bi bi-alarm ms-1 text-muted" title="Last run by the cron job"></i>
-                                    </template>
-                                    <span v-else class="dash-never">Never</span>
-                                </td>
-                                <td class="text-end">{{ state.records_synced ?? 0 }}</td>
-                            </tr>
-                        </tbody>
-                    </table>
-                </div>
-            </div>
-        </div>
-
-        <div v-if="isOn('recent_activity')" :class="recentCol" :style="{ order: pos('recent_activity') }">
-            <div class="card h-100">
-                <div class="card-header dash-card-head d-flex justify-content-between align-items-center py-2">
-                    <span class="fw-semibold"><i class="bi bi-journal-text"></i> Recent Activity</span>
+                    <span class="fw-semibold"><i :class="['bi', wIcon('recent_activity', 'bi-journal-text')]"></i> {{ wTitle('recent_activity', 'Recent Activity') }}</span>
                     <SmartLink href="/logs" class="dash-viewall">View all <i class="bi bi-arrow-right"></i></SmartLink>
                 </div>
                 <div class="card-body p-0 table-responsive dash-scroll">
                     <p v-if="!recentLogs.length" class="text-muted text-center py-4 mb-0">No activity logged yet.</p>
-                    <table v-else class="table table-sm table-hover align-middle mb-0 dash-table">
+                    <table v-else class="table table-sm table-hover align-middle mb-0 dash-table dash-log">
                         <thead class="dash-thead"><tr><th>Time</th><th>Level</th><th>Category</th><th>Message</th></tr></thead>
                         <tbody>
                             <tr v-for="log in recentLogs" :key="log.id" class="dash-click" title="Click to view details" @click="openLog(log)">
@@ -374,45 +263,26 @@ const chartCol = (id) => (isOn(id === 'sync_runs_chart' ? 'shopify_push_chart' :
             </div>
         </div>
 
-        <div v-if="isOn('sync_runs_chart')" :class="chartCol('sync_runs_chart')" :style="{ order: pos('sync_runs_chart') }">
+
+        <div v-if="isOn('activity_chart')" :class="[chartCol, wTone('activity_chart')]" :style="{ order: pos('activity_chart') }">
             <div class="card h-100">
                 <div class="card-header dash-card-head d-flex justify-content-between align-items-center py-2">
-                    <span class="fw-semibold"><i class="bi bi-bar-chart"></i> Sync runs - last 7 days</span>
-                    <SmartLink href="/sync-history" class="dash-viewall">View all <i class="bi bi-arrow-right"></i></SmartLink>
+                    <span class="fw-semibold"><i :class="['bi', wIcon('activity_chart', 'bi-bar-chart')]"></i> {{ wTitle('activity_chart', 'Activity - last 7 days') }}</span>
+                    <SmartLink href="/logs" class="dash-viewall">View all <i class="bi bi-arrow-right"></i></SmartLink>
                 </div>
                 <div class="card-body">
-                    <p v-if="!hasRuns" class="dc-empty"><i class="bi bi-bar-chart"></i>No sync runs in the last 7 days</p>
+                    <p v-if="!hasRuns" class="dc-empty"><i class="bi bi-bar-chart"></i>No activity in the last 7 days</p>
                     <div v-else class="dc-bars">
-                        <div v-for="d in syncRuns" :key="d.date" class="dc-col" :title="d.date + ': ' + d.success + ' successful, ' + d.failed + ' failed'">
-                            <small class="dc-val">{{ d.success + d.failed || '' }}</small>
+                        <div v-for="d in activityRuns" :key="d.date" class="dc-col" :title="d.date + ': ' + d.ok + ' entries, ' + d.bad + ' errors'">
+                            <small class="dc-val">{{ d.ok + d.bad || '' }}</small>
                             <div class="dc-stack">
-                                <span class="dc-seg bad" :style="{ height: barH(d.failed) + '%' }"></span>
-                                <span class="dc-seg ok" :style="{ height: barH(d.success) + '%' }"></span>
+                                <span class="dc-seg bad" :style="{ height: barH(d.bad) + '%', background: runColors.bad }"></span>
+                                <span class="dc-seg ok" :style="{ height: barH(d.ok) + '%', background: runColors.ok }"></span>
                             </div>
                             <small>{{ d.date }}</small>
                         </div>
                     </div>
-                    <div v-if="hasRuns" class="dc-legend"><span><i class="dc-dot ok"></i> Successful</span><span><i class="dc-dot bad"></i> Failed</span></div>
-                </div>
-            </div>
-        </div>
-
-        <div v-if="isOn('shopify_push_chart')" :class="chartCol('shopify_push_chart')" :style="{ order: pos('shopify_push_chart') }">
-            <div class="card h-100">
-                <div class="card-header dash-card-head d-flex justify-content-between align-items-center py-2">
-                    <span class="fw-semibold"><i class="bi bi-pie-chart"></i> Shopify push status</span>
-                    <SmartLink href="/shopify" class="dash-viewall">View all <i class="bi bi-arrow-right"></i></SmartLink>
-                </div>
-                <div class="card-body d-flex align-items-center justify-content-center gap-4 flex-wrap">
-                    <svg viewBox="0 0 100 100" class="dc-donut" role="img" aria-label="Shopify push status">
-                        <circle cx="50" cy="50" r="40" fill="none" stroke="rgba(100,116,139,.18)" stroke-width="14" />
-                        <circle v-for="p in pushParts.items" :key="p.key" cx="50" cy="50" r="40" fill="none" :stroke="p.color" stroke-width="14" :stroke-dasharray="p.dash" :stroke-dashoffset="p.offset" transform="rotate(-90 50 50)" />
-                        <text x="50" y="49" text-anchor="middle" class="dc-total">{{ pushParts.total.toLocaleString() }}</text>
-                        <text x="50" y="62" text-anchor="middle" class="dc-sub">records</text>
-                    </svg>
-                    <div class="dc-legend dc-legend-col">
-                        <span v-for="p in pushParts.items" :key="p.key"><i class="dc-dot" :style="{ background: p.color }"></i> {{ p.label }} <strong>{{ p.value.toLocaleString() }}</strong> <em class="dc-pct">{{ pushPct(p) }}%</em></span>
-                    </div>
+                    <div v-if="hasRuns" class="dc-legend"><span><i class="dc-dot" :style="{ background: runColors.ok }"></i> Entries</span><span><i class="dc-dot" :style="{ background: runColors.bad }"></i> Errors</span></div>
                 </div>
             </div>
         </div>
@@ -459,77 +329,6 @@ const chartCol = (id) => (isOn(id === 'sync_runs_chart' ? 'shopify_push_chart' :
         </div>
     </div>
 
-    <!-- Last Sync Times: details -->
-    <AppModal :show="!!syncDetail" dialog-class="modal-lg modal-dialog-centered modal-dialog-scrollable" @close="syncDetail = null">
-        <template v-if="syncDetail">
-            <div class="modal-header">
-                <div>
-                    <h5 class="modal-title mb-1"><i class="bi bi-arrow-repeat me-1"></i> {{ nice(syncDetail.entity_type) }}</h5>
-                    <div class="d-flex flex-wrap gap-2 align-items-center">
-                        <span :class="['badge', 'bg-' + syncHealth(syncDetail).cls]">{{ syncHealth(syncDetail).text }}</span>
-                        <small class="text-muted">{{ dirText(syncDetail.direction) }}</small>
-                    </div>
-                </div>
-                <button type="button" class="btn-close" aria-label="Close" @click="syncDetail = null"></button>
-            </div>
-            <div class="modal-body">
-                <div class="inv-stats">
-                    <div class="inv-stat"><span>Last run</span><strong>{{ lastOf(syncDetail)?.at || 'Never' }}</strong></div>
-                    <div class="inv-stat"><span>Records synced</span><strong>{{ Number(syncDetail.records_synced) || 0 }}</strong></div>
-                    <div class="inv-stat"><span>Successful runs</span><strong>{{ syncDetail.totals?.success ?? 0 }}</strong></div>
-                    <div class="inv-stat"><span>Failed runs</span><strong>{{ syncDetail.totals?.failed ?? 0 }}</strong></div>
-                </div>
-                <dl class="detail-grid mt-3 mb-0">
-                    <dt>Last ID</dt><dd>{{ syncDetail.last_successful_id ?? '—' }}</dd>
-                    <template v-if="syncDetail.updated_at"><dt>State updated</dt><dd>{{ syncDetail.updated_at }}</dd></template>
-                    <dt>Log entries</dt><dd>{{ syncDetail.totals?.total ?? 0 }}</dd>
-                </dl>
-
-                <!-- The cron job that keeps this entity up to date (Settings → Cron Jobs) -->
-                <h6 class="detail-heading"><i class="bi bi-alarm"></i> Cron job</h6>
-                <dl v-if="syncDetail.cron" class="detail-grid mb-0">
-                    <dt>Job</dt>
-                    <dd>
-                        {{ syncDetail.cron.label }}
-                        <span :class="['badge ms-1', syncDetail.cron.enabled ? 'bg-success' : 'bg-secondary']">{{ syncDetail.cron.enabled ? 'On' : 'Off' }}</span>
-                    </dd>
-                    <dt>Schedule</dt><dd>{{ syncDetail.cron.schedule }}</dd>
-                    <dt>Last cron run</dt>
-                    <dd v-if="syncDetail.cron.last">
-                        {{ syncDetail.cron.last.at }}
-                        <small class="text-muted">({{ syncDetail.cron.last.ago }})</small>
-                        <span :class="['badge ms-1', syncDetail.cron.last.skipped ? 'bg-warning text-dark' : syncDetail.cron.last.ok ? 'bg-success' : 'bg-danger']">{{ syncDetail.cron.last.skipped ? 'Skipped' : syncDetail.cron.last.ok ? 'Succeeded' : 'Failed' }}</span>
-                    </dd>
-                    <dd v-else class="text-muted">Never run by cron</dd>
-                </dl>
-                <p v-else class="text-muted small mb-0">No cron job is linked to this entity.</p>
-                <SmartLink v-if="syncDetail.cron" href="/settings/cron" class="small d-inline-block mt-1">Open Cron Jobs <i class="bi bi-arrow-right"></i></SmartLink>
-
-                <h6 class="detail-heading"><i class="bi bi-clock-history"></i> Recent runs <span class="text-muted fw-normal">({{ syncDetail.recent?.length ?? 0 }})</span></h6>
-                <div v-if="syncDetail.recent?.length" class="table-responsive">
-                    <table class="table table-sm align-middle mb-0 inv-lines">
-                        <thead><tr><th>Time</th><th>ERPLY ID</th><th>Status</th><th class="text-end">Retries</th></tr></thead>
-                        <tbody>
-                            <template v-for="l in syncDetail.recent" :key="l.id">
-                                <tr>
-                                    <td class="text-nowrap"><small>{{ l.synced_at }}</small></td>
-                                    <td>{{ l.erply_entity_id ?? '—' }}</td>
-                                    <td><span :class="['badge', 'bg-' + statusBadge(l.status)]">{{ l.status }}</span></td>
-                                    <td class="text-end">{{ l.retry_count }}</td>
-                                </tr>
-                                <tr v-if="l.error_message"><td colspan="4" class="pt-0"><small class="text-danger"><i class="bi bi-exclamation-triangle-fill"></i> {{ l.error_message }}</small></td></tr>
-                            </template>
-                        </tbody>
-                    </table>
-                </div>
-                <div v-else class="text-muted small">No activity recorded for this entity yet.</div>
-            </div>
-            <div class="modal-footer">
-                <SmartLink href="/sync-history" class="btn btn-reload btn-sm me-auto">Open Sync History</SmartLink>
-                <button type="button" class="btn btn-reload" @click="syncDetail = null">Close</button>
-            </div>
-        </template>
-    </AppModal>
 
     <!-- Recent Activity: details -->
     <AppModal :show="!!logDetail" dialog-class="modal-lg modal-dialog-centered modal-dialog-scrollable" @close="logDetail = null">
@@ -685,6 +484,41 @@ const chartCol = (id) => (isOn(id === 'sync_runs_chart' ? 'shopify_push_chart' :
 .dash-section { display: flex; align-items: center; gap: 12px; }
 .dash-section::after { content: ''; flex: 1; height: 1px; background: var(--card-border, #e1e8f5); }
 
+/* Cards fill each row: columns = card count (max 4, 5 when exactly 5); a short last row stretches */
+.dash-kpis.dash-fit { display: flex; flex-wrap: wrap; }
+.dash-fit > .kpi { flex: 1 1 calc((100% - (var(--cols) - 1) * 16px) / var(--cols) - 0.5px); min-width: 0; }
+@media (max-width: 991.98px) { .dash-fit > .kpi { flex-basis: calc(50% - 8px); } }
+@media (max-width: 479.98px) { .dash-fit > .kpi { flex-basis: 100%; } }
+/* Top bands: one slim horizontal status line (connection ... headline), then compact neutral tiles (name left, number right) */
+.dash-band { display: flex; flex-direction: column; gap: 10px; }
+.dash-band-head { display: flex; align-items: center; gap: 12px; padding: 8px 16px; border-radius: 14px; background: var(--card-bg, #fff); border: 1px solid var(--card-border, #e1e8f5); }
+.dash-band-head > .kpi { flex: 0 1 auto; min-height: 0; height: auto; padding: 0; border: 0; background: none; box-shadow: none; gap: 12px; transform: none; }
+.dash-band-head > .kpi:hover { transform: none; box-shadow: none; }
+.dash-band-head > .kpi-hero { flex: 1 1 auto; min-width: 0; }
+.dash-band-head > .kpi-head { padding-left: 18px; border-left: 1px solid var(--card-border, #e1e8f5); border-radius: 0; }
+.dash-band-head > .kpi-hero + .kpi-head { margin-left: auto; }
+.dash-band-head .kpi-icon { flex: 0 0 36px; width: 36px; height: 36px; border-radius: 10px; font-size: 1rem; }
+.dash-band-head .kpi-text { flex: 0 1 auto; flex-direction: row; align-items: baseline; justify-content: flex-start; text-align: left; flex-wrap: wrap; gap: 2px 14px; }
+.dash-band-head > .kpi-hero .kpi-text { flex: 1 1 auto; }
+.dash-band-head .kpi-label, .dash-band-head .kpi-value { max-width: none; overflow: visible; }
+.dash-band-head .kpi-label { font-size: .7rem; }
+.dash-band-head .kpi-value, .dash-band-head .kpi-value-sm { font-size: 1.1rem; margin: 0; }
+.dash-band-head .kpi-name, .dash-band-head .kpi-sub { font-size: .78rem; font-weight: 500; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 260px; }
+.dash-band-head .kpi-hero .kpi-name { color: var(--text-main); font-weight: 600; }
+.dash-band-stats { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 235px), 1fr)); gap: 10px; } /* same tile width however many cards are shown; hidden cards just leave the row shorter */
+.dash-band-stats > .kpi {
+    display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "icon label value" "icon sub value" "icon last value";
+    align-items: center; column-gap: 10px; row-gap: 0; min-height: 52px; height: 100%; padding: 7px 12px; border-radius: 11px;
+    background: var(--card-bg, #fff); border: 1px solid var(--card-border, #e1e8f5); box-shadow: none;
+}
+.dash-band-stats > .kpi:hover { transform: none; box-shadow: 0 3px 10px rgba(16, 24, 40, .08); border-color: var(--k); }
+.dash-band-stats > .kpi .kpi-icon { grid-area: icon; width: 28px; height: 28px; flex: none; border-radius: 8px; font-size: .9rem; }
+.dash-band-stats > .kpi .kpi-text { display: contents; }
+.dash-band-stats > .kpi .kpi-label { grid-area: label; font-size: .74rem; font-weight: 700; letter-spacing: .01em; text-transform: none; color: var(--text-main); white-space: normal; line-height: 1.15; }
+.dash-band-stats > .kpi .kpi-value { grid-area: value; font-size: 1.3rem; margin: 0; text-align: right; }
+.dash-band-stats > .kpi .kpi-sub { grid-area: sub; font-size: .66rem; line-height: 1.2; min-height: 0; }
+.dash-band-stats > .kpi .kpi-last { grid-area: last; font-size: .64rem; }
+@media (max-width: 767.98px) { .dash-band-head { flex-wrap: wrap; } .dash-band-head > .kpi-head { margin-left: 0; padding-left: 0; border-left: 0; } }
 /* KPI cards: tone accent bar, bigger number, muted when nothing to act on */
 .dash-kpis, .dash-kpis-5 { gap: 16px; }
 .kpi { min-height: 88px; padding: 16px 18px; align-items: center; }
@@ -695,6 +529,7 @@ const chartCol = (id) => (isOn(id === 'sync_runs_chart' ? 'shopify_push_chart' :
 .kpi-value { font-size: 1.7rem; font-weight: 700; line-height: 2rem; height: 2rem; margin: 0; display: flex; align-items: center; gap: 8px; }
 .kpi-value-sm { font-size: 1.15rem; }
 .kpi-sub { line-height: 1.2; min-height: 1em; }
+.kpi-last { font-size: .7rem; opacity: .85; }
 .kpi .kpi-text .kpi-name { display: inline-block; align-self: flex-start; max-width: 100%; margin-top: 2px; padding: 0; background: none; color: var(--text-main, inherit); font-size: .85rem; font-weight: 600; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .kpi-dot { width: 9px; height: 9px; border-radius: 50%; background: currentColor; display: inline-block; flex: 0 0 auto; }
 .kpi-zero { --k: #94a3b8; --k-soft: rgba(148, 163, 184, .16); }
@@ -745,4 +580,183 @@ const chartCol = (id) => (isOn(id === 'sync_runs_chart' ? 'shopify_push_chart' :
     .kpi { padding: 11px 14px 11px 12px !important; min-height: 70px; gap: 12px; }
     .kpi-value { font-size: 1.3rem; line-height: 1.6rem; height: 1.6rem; }
 }
+
+/* ---- Clearer blocks: roomier header band and tiles, bigger readable text, tone accent bar ---- */
+.dash-section { margin: 0 0 .7rem; font-size: .8rem; font-weight: 800; letter-spacing: .09em; color: var(--text-main); }
+.dash-band { gap: 12px; }
+.dash-band-head { gap: 16px; padding: 14px 22px; border-radius: 16px; box-shadow: 0 1px 3px rgba(16, 24, 40, .07); }
+.dash-band-head .kpi-icon { flex-basis: 42px; width: 42px; height: 42px; border-radius: 12px; font-size: 1.15rem; }
+.dash-band-head .kpi-label { font-size: .74rem; font-weight: 800; letter-spacing: .06em; }
+.dash-band-head .kpi-value, .dash-band-head .kpi-value-sm { font-size: 1.5rem; font-weight: 800; }
+.dash-band-head .kpi-name, .dash-band-head .kpi-sub { font-size: .84rem; }
+.dash-band-head > .kpi-head { padding-left: 24px; }
+.dash-band-stats { grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); gap: 12px; }
+.dash-band-stats > .kpi { position: relative; min-height: 72px; padding: 12px 16px 12px 20px; border-radius: 14px; column-gap: 14px; overflow: hidden; box-shadow: 0 1px 2px rgba(16, 24, 40, .05); }
+.dash-band-stats > .kpi .kpi-icon { width: 38px; height: 38px; border-radius: 11px; font-size: 1.1rem; }
+.dash-band-stats > .kpi .kpi-label { font-size: .86rem; font-weight: 700; line-height: 1.25; }
+.dash-band-stats > .kpi .kpi-value { font-size: 1.7rem; font-weight: 800; }
+.dash-band-stats > .kpi .kpi-sub { font-size: .74rem; }
+.dash-band-stats > .kpi .kpi-last { font-size: .72rem; opacity: 1; color: var(--text-muted); }
+.dash-band.mb-4 { margin-bottom: 1.75rem !important; }
+/* Compact + mobile: smaller tiles, no coloured edge, 2 tiles per row on phones, header line wraps */
+.dash-band-stats { grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr)); gap: 8px; }
+.dash-band-stats > .kpi { min-height: 46px; padding: 6px 10px; column-gap: 8px; border-left-width: 1px; }
+.dash-band-stats > .kpi .kpi-icon { width: 26px; height: 26px; font-size: .85rem; }
+.dash-band-stats > .kpi .kpi-label { font-size: .7rem; }
+.dash-band-stats > .kpi .kpi-value { font-size: 1.15rem; }
+.dash-band-head { padding: 6px 12px; gap: 8px; flex-wrap: wrap; }
+.dash-band-head .kpi-icon { flex-basis: 32px; width: 32px; height: 32px; font-size: .9rem; }
+@media (max-width: 767.98px) {
+    .dash-band-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+    .dash-band-stats > .kpi { padding: 6px 8px; column-gap: 6px; }
+    .dash-band-stats > .kpi .kpi-icon { display: none; }
+    .dash-band-stats > .kpi { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "label value" "sub value" "last value"; }
+    .dash-band-stats > .kpi .kpi-value { font-size: 1.05rem; }
+    .dash-band-head > .kpi { flex: 1 1 100%; }
+    .dash-band-head > .kpi-head { flex: 1 1 calc(50% - 8px); padding-left: 0; border-left: 0; margin-left: 0; }
+    .dash-band-head .kpi-name, .dash-band-head .kpi-sub { max-width: 100%; }
+}
+@media (max-width: 479.98px) { .dash-band-stats > .kpi .kpi-label { font-size: .66rem; } }
+/* Last pull / push stays visible on phones too: smaller text that may wrap inside the tile instead of being hidden. */
+@media (max-width: 479.98px) { .dash-band-stats > .kpi .kpi-last { display: block !important; font-size: .6rem !important; white-space: normal !important; line-height: 1.15; overflow-wrap: anywhere; } }
+/* Lighter headings, and the last pull / push date always fully visible */
+.dash-section { font-weight: 600; letter-spacing: .06em; font-size: .7rem; }
+.dash-band-head .kpi-label { font-weight: 600; letter-spacing: .04em; font-size: .68rem; }
+.dash-band-head .kpi-value, .dash-band-head .kpi-value-sm { font-weight: 600; font-size: 1.02rem; }
+.dash-band-head .kpi-hero .kpi-value-sm { font-size: 1rem; }
+.dash-band-head .kpi-name, .dash-band-head .kpi-sub { font-weight: 400; font-size: .76rem; }
+.dash-band-head .kpi-hero .kpi-name { font-weight: 500; }
+.dash-band-stats > .kpi .kpi-label { font-weight: 600; }
+.dash-band-stats > .kpi .kpi-value { font-weight: 700; }
+.dash-band-stats > .kpi .kpi-last { white-space: nowrap; overflow: visible; text-overflow: clip; max-width: none; font-size: .64rem; }
+.dash-band-stats { grid-template-columns: repeat(auto-fill, minmax(min(100%, 215px), 1fr)); }
+
+/* ---- Long numbers and phones ---- */
+.kpi-value { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.dash-band-stats > .kpi .kpi-value { min-width: 0; }
+.dash-band-stats > .kpi .kpi-label { min-width: 0; overflow-wrap: anywhere; }
+.dash-band-stats > .kpi .kpi-value.kpi-value-lg { font-size: 1.35rem; }
+.dash-band-stats > .kpi .kpi-value.kpi-value-xl { font-size: 1.05rem; }
+.dash-band-head .kpi-value.kpi-value-lg { font-size: 1.25rem; }
+.dash-band-head .kpi-value.kpi-value-xl { font-size: 1.05rem; }
+.dash-band-head .kpi-sub { white-space: normal; }
+@media (max-width: 767.98px) {
+    .dash-band-head { gap: 10px 14px; padding: 12px 14px; }
+    .dash-band-head > .kpi-hero { flex: 1 1 100%; }
+    .dash-band-head > .kpi-head { flex: 1 1 calc(50% - 14px); padding-left: 0; border-left: 0; min-width: 0; }
+    .dash-band-head .kpi-text { flex-wrap: wrap; }
+    .dash-band-head .kpi-name, .dash-band-head .kpi-sub { max-width: 100%; }
+}
+@media (max-width: 575.98px) {
+    .dash-band-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+    .dash-band-stats > .kpi { padding: 10px 10px 10px 14px; column-gap: 8px; min-height: 64px; }
+    .dash-band-stats > .kpi .kpi-icon { width: 30px; height: 30px; font-size: .95rem; }
+    .dash-band-stats > .kpi .kpi-label { font-size: .76rem; }
+    .dash-band-stats > .kpi .kpi-value { font-size: 1.3rem; }
+    .dash-band-stats > .kpi .kpi-value.kpi-value-lg { font-size: 1.1rem; }
+    .dash-band-stats > .kpi .kpi-value.kpi-value-xl { font-size: .92rem; }
+    .dash-band-stats > .kpi .kpi-last { font-size: .66rem; }
+}
+@media (max-width: 379.98px) { .dash-band-stats { grid-template-columns: minmax(0, 1fr); } }
+/* Connection row: light grey-blue header band (tiles stay white) */
+.dash-band-head { background: linear-gradient(rgba(100, 116, 139, .19), rgba(100, 116, 139, .19)), var(--card-bg, #fff); border: 0; box-shadow: none; }
+.dash-band-head .kpi-label { font-weight: 700; }
+.dash-band-head .kpi-value, .dash-band-head .kpi-value-sm { font-weight: 700; }
+.dash-band-head .kpi-name { font-weight: 600; color: var(--text-main); }
+.dash-band-head .kpi-sub { font-weight: 500; }
+.dash-band-head > .kpi-head { border-left-color: rgba(100, 116, 139, .38); }
+/* ---- Phones: compact connection row, stacked rows ---- */
+@media (max-width: 767.98px) {
+    .dash-band-head { padding: 9px 12px; gap: 6px 14px; border-radius: 12px; }
+    .dash-band-head > .kpi-hero { flex: 1 1 100%; gap: 10px; }
+    .dash-band-head > .kpi-hero .kpi-icon, .dash-band-head > .kpi-head .kpi-icon { flex-basis: 30px; width: 30px; height: 30px; font-size: .9rem; border-radius: 9px; }
+    .dash-band-head > .kpi-hero .kpi-text { gap: 0 10px; }
+    .dash-band-head > .kpi-hero .kpi-value-sm, .dash-band-head > .kpi-hero .kpi-value { font-size: .95rem; }
+    .dash-band-head > .kpi-head { flex: 0 1 auto; gap: 8px; padding: 0; margin: 0; border: 0; }
+    .dash-band-head > .kpi-head .kpi-icon { display: none; }
+    .dash-band-head > .kpi-head .kpi-text { flex-wrap: nowrap; gap: 0 6px; align-items: baseline; }
+    .dash-band-head > .kpi-head .kpi-sub { display: none; }
+    .dash-band-head > .kpi-head .kpi-label { font-size: .64rem; }
+    .dash-band-head > .kpi-head .kpi-value { font-size: 1.05rem; }
+
+    .sp-row { grid-template-columns: repeat(3, 1fr); gap: 8px; padding: 10px 14px; }
+    .sp-c { display: flex; flex-direction: column; align-items: center; gap: 3px; }
+    .sp-c::before { content: attr(data-label); font-size: .62rem; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--text-muted); }
+    .sp-c .sp-pill { width: 100%; max-width: 90px; }
+    .sp-last { display: flex; align-items: center; gap: 4px; font-size: .74rem; }
+}
+/* Phones: connection row = 2 slim lines (status + name, then the counts) */
+@media (max-width: 767.98px) {
+    .dash-band-head { padding: 8px 12px; gap: 4px 12px; align-items: center; }
+    .dash-band-head > .kpi-hero { flex: 1 1 100%; min-height: 0; gap: 10px; align-items: center; }
+    .dash-band-head > .kpi-hero .kpi-label { display: none; }
+    .dash-band-head > .kpi-hero .kpi-icon { flex-basis: 28px; width: 28px; height: 28px; font-size: .85rem; }
+    .dash-band-head > .kpi-hero .kpi-text { flex-wrap: wrap; gap: 0 10px; align-items: center; }
+    .dash-band-head > .kpi-hero .kpi-name, .dash-band-head > .kpi-hero .kpi-sub { font-size: .74rem; max-width: 100%; }
+    .dash-band-head > .kpi-head { flex: 0 0 auto; margin: 0; }
+    .dash-band-head > .kpi-hero + .kpi-head { margin-left: 0; }
+    .dash-band-head > .kpi-head .kpi-label { font-size: .6rem; }
+    .dash-band-head > .kpi-head .kpi-value { font-size: .95rem; }
+}
+/* Phones: push-status rows = slim 3-line block (name + last push, thin progress, three small count chips) */
+@media (max-width: 767.98px) {
+    .sp-row { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px 8px; padding: 9px 14px; }
+    .sp-type { grid-column: 1 / 3; font-size: .9rem; gap: 8px; }
+    .sp-type .bi, .sp-type i { font-size: .85rem; }
+    .sp-last { grid-column: 3; grid-row: 1; justify-self: end; font-size: .68rem; text-align: right; }
+    .sp-last .dash-never { height: auto; padding: 0; border: 0; background: none; font-size: .68rem; font-weight: 500; color: var(--text-muted); }
+    .sp-prog { grid-column: 1 / -1; grid-row: 2; flex-direction: row; align-items: center; gap: 8px; }
+    .sp-prog .sp-bar { flex: 1 1 auto; height: 5px; }
+    .sp-prog small { flex: 0 0 auto; font-size: .66rem; white-space: nowrap; }
+    .sp-c { grid-row: 3; flex-direction: row; justify-content: center; gap: 6px; padding: 3px 6px; border-radius: 8px; background: rgba(100, 116, 139, .07); }
+    .sp-c::before { font-size: .58rem; }
+    .sp-c .sp-pill { width: auto; min-width: 0; max-width: none; height: 20px; padding: 0 8px; font-size: .74rem; }
+}
+/* Phones: each row = a small card. Prefix beats the global "tables as cards" rule. */
+@media (max-width: 767.98px) {
+    .page-content table.dash-stack:has(> thead):not(.table-keep):not(.modal *) > tbody > tr { display: grid !important; grid-template-columns: 1fr 1fr; gap: 6px 12px; padding: 10px 14px; margin: 0; border: 0 !important; border-bottom: 1px solid var(--card-border, #e3eaf5) !important; border-radius: 0; box-shadow: none; background: transparent; }
+    .page-content table.dash-stack:has(> thead):not(.table-keep):not(.modal *) > tbody > tr > td { display: flex !important; flex-direction: column; align-items: flex-start !important; justify-content: flex-start !important; gap: 1px; padding: 0 !important; border: 0 !important; text-align: left !important; min-width: 0; }
+    .page-content table.dash-stack:has(> thead):not(.table-keep):not(.modal *) > tbody > tr > td[data-label]::before { flex: none; max-width: none; font-size: .58rem; letter-spacing: .06em; }
+    .page-content table.dash-stack:has(> thead):not(.table-keep):not(.modal *) > tbody > tr > td:nth-child(1) { grid-area: 1 / 1; font-size: .98rem; font-weight: 700; }
+    .page-content table.dash-stack:has(> thead):not(.table-keep):not(.modal *) > tbody > tr > td:nth-child(5) { grid-area: 1 / 2; align-items: flex-end !important; text-align: right !important; font-weight: 700; font-size: .98rem; }
+    .page-content table.dash-stack:has(> thead):not(.table-keep):not(.modal *) > tbody > tr > td:nth-child(2) { grid-area: 2 / 1; }
+    .page-content table.dash-stack:has(> thead):not(.table-keep):not(.modal *) > tbody > tr > td:nth-child(1)::before { display: none !important; }
+    .page-content table.dash-stack:has(> thead):not(.table-keep):not(.modal *) > tbody > tr > td:nth-child(3) { grid-area: 2 / 2; }
+    .page-content table.dash-stack:has(> thead):not(.table-keep):not(.modal *) > tbody > tr > td:nth-child(4) { grid-area: 3 / 1 / 3 / 3; }
+}
+/* Phones: force the connection row slim (beats the earlier padding/min-height rules) */
+@media (max-width: 767.98px) {
+    .dash-band { gap: 8px; }
+    .dash-band-head { padding: 6px 10px !important; gap: 2px 12px !important; min-height: 0 !important; border-radius: 12px; }
+    .dash-band-head > .kpi { min-height: 0 !important; height: auto !important; padding: 0 !important; margin: 0 !important; line-height: 1.15; }
+    .dash-band-head > .kpi-hero { gap: 8px !important; }
+    .dash-band-head > .kpi-hero .kpi-icon { flex-basis: 26px !important; width: 26px !important; height: 26px !important; font-size: .8rem !important; }
+    .dash-band-head > .kpi-hero .kpi-value { font-size: .92rem !important; }
+    .dash-band-head > .kpi-head { gap: 6px !important; }
+    .dash-band-head > .kpi-head .kpi-label { font-size: .58rem !important; }
+    .dash-band-head > .kpi-head .kpi-value { font-size: .88rem !important; }
+    .dash-band.mb-4 { margin-bottom: 1rem !important; }
+}
+/* Phones: Recent Activity row = level + category + time on one line, message under it */
+@media (max-width: 767.98px) {
+    .page-content table.dash-log:has(> thead):not(.table-keep):not(.modal *) > tbody > tr { display: grid !important; grid-template-columns: auto 1fr auto; align-items: center; gap: 4px 10px; padding: 9px 14px; margin: 0; border: 0 !important; border-bottom: 1px solid var(--card-border, #e3eaf5) !important; border-radius: 0; box-shadow: none; background: transparent; }
+    .page-content table.dash-log:has(> thead):not(.table-keep):not(.modal *) > tbody > tr > td { display: block !important; padding: 0 !important; border: 0 !important; text-align: left !important; min-width: 0; }
+    .page-content table.dash-log:has(> thead):not(.table-keep):not(.modal *) > tbody > tr > td::before { display: none !important; }
+    .page-content table.dash-log:has(> thead):not(.table-keep):not(.modal *) > tbody > tr > td:nth-child(2) { grid-area: 1 / 1; }
+    .page-content table.dash-log:has(> thead):not(.table-keep):not(.modal *) > tbody > tr > td:nth-child(3) { grid-area: 1 / 2; }
+    .page-content table.dash-log:has(> thead):not(.table-keep):not(.modal *) > tbody > tr > td:nth-child(1) { grid-area: 1 / 3; text-align: right !important; }
+    .page-content table.dash-log:has(> thead):not(.table-keep):not(.modal *) > tbody > tr > td:nth-child(1) small { font-size: .68rem; }
+    .page-content table.dash-log:has(> thead):not(.table-keep):not(.modal *) > tbody > tr > td:nth-child(4) { grid-area: 2 / 1 / 2 / 4; overflow-wrap: anywhere; line-height: 1.3; }
+    .page-content table.dash-log:has(> thead):not(.table-keep):not(.modal *) > tbody > tr > td:nth-child(4) small { font-size: .8rem; color: var(--text-main); }
+}
+/* ---- Accent colour of table / chart cards (Settings > Dashboard Widgets > pencil) ---- */
+.wt-primary .dash-card-head .fw-semibold > .bi { color: var(--accent); background: rgba(var(--accent-rgb), .14); }
+.wt-success .dash-card-head .fw-semibold > .bi { color: #059669; background: rgba(16, 185, 129, .14); }
+.wt-warning .dash-card-head .fw-semibold > .bi { color: #d97706; background: rgba(245, 158, 11, .16); }
+.wt-danger .dash-card-head .fw-semibold > .bi { color: #dc2626; background: rgba(239, 68, 68, .13); }
+.dash-click { cursor: pointer; }
+
+/* Section headings: plain, dark and readable */
+h6.dash-section { margin: 0 0 .7rem; font-size: .85rem; font-weight: 600; letter-spacing: .06em; line-height: 1.3; color: var(--text-main, #101828); }
+h6.dash-section::after { background: var(--card-border, #e1e8f5); }
 </style>

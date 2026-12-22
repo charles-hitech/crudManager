@@ -8,27 +8,20 @@ use Modules\Core\Support\CompanyDB;
 
 /**
  * Numbers behind the Analytics Report, its CSV export and the Voice agent, so all three always agree.
- * Everything comes from sync_log for one mode, a time window and (optionally) one module:
- * ERPLY = direction erply_pull / erply_push, Shopify = shopify_push / shopify_pull.
+ * Everything comes from the activity log for one time window; level = info / warning / error (debug counts as info).
  */
 class AnalyticsQuery
 {
     /** Preset key => length in minutes. */
     public const PRESETS = ['30m' => 30, '1h' => 60, '6h' => 360, '12h' => 720, '24h' => 1440, '7d' => 10080, '14d' => 20160, '30d' => 43200];
 
-    public const MODULES = ['all', 'data'];
+    public const MODULES = ['activity', 'data'];
 
-    public const FLOWS = ['erply_pull' => 'ERPLY pull', 'erply_push' => 'ERPLY push', 'shopify_push' => 'Shopify push', 'shopify_pull' => 'Shopify pull'];
-
-    private const SUM = "COUNT(*) as total, SUM(CASE WHEN status = 'success' THEN 1 ELSE 0 END) as success, SUM(CASE WHEN status = 'failed' THEN 1 ELSE 0 END) as failed, SUM(CASE WHEN status = 'pending' THEN 1 ELSE 0 END) as pending, SUM(CASE WHEN status = 'skipped' THEN 1 ELSE 0 END) as skipped, SUM(CASE WHEN retry_count > 0 THEN 1 ELSE 0 END) as retried";
-
-    public function __construct(private string $mode)
-    {
-    }
+    private const SUM = "COUNT(*) as total, SUM(CASE WHEN level = 'error' THEN 0 WHEN level = 'warning' THEN 0 ELSE 1 END) as info, SUM(CASE WHEN level = 'warning' THEN 1 ELSE 0 END) as warning, SUM(CASE WHEN level = 'error' THEN 1 ELSE 0 END) as error";
 
     public static function module(?string $value): string
     {
-        return in_array($value, self::MODULES, true) ? $value : 'all';
+        return in_array($value, self::MODULES, true) ? $value : 'activity';
     }
 
     /**
@@ -99,63 +92,45 @@ class AnalyticsQuery
     {
         return ['module' => $module, 'range' => $range, 'from' => $from->format('Y-m-d'), 'to' => $to->format('Y-m-d'), 'label' => self::label($range, $from, $to)];
     }
-    public function scope(string $module, Carbon $from, Carbon $to)
-    {
-        $q = CompanyDB::table('sync_log')->where('mode', $this->mode)->whereBetween('synced_at', [$from, $to]);
-        if (! in_array($module, ['all', 'data'], true)) {
-            $q->where('direction', 'like', $module.'%');
-        }
 
-        return $q;
+    public function scope(Carbon $from, Carbon $to)
+    {
+        return CompanyDB::table('activity_log')->whereBetween('created_at', [$from, $to]);
     }
 
-    /** sync_log rows of the given entity types (and direction prefix, e.g. "erply" / "shopify") in a window; used for per-menu summaries. */
-    public function scopeEntities(Carbon $from, Carbon $to, ?array $entities, ?string $direction = null)
-    {
-        $q = $this->scope('all', $from, $to);
-        if ($entities) {
-            $q->whereIn('entity_type', $entities);
-        }
-        if ($direction) {
-            $q->where('direction', 'like', $direction.'%');
-        }
-
-        return $q;
-    }
-
-    /** Status counts for any sync_log query built by scope() / scopeEntities(). */
+    /** Level counts for any activity_log query built by scope(). */
     public static function summaryOf($query): array
     {
         return self::counts((clone $query)->selectRaw(self::SUM)->first());
     }
 
-    /** Most frequent failure texts of such a query: masked, short, with up to 3 example record ids each. */
+    /** Most frequent error texts of such a query: masked, short. */
     public static function failuresOf($query, int $limit = 3): array
     {
-        return (clone $query)->where('status', 'failed')->whereNotNull('error_message')
-            ->selectRaw("entity_type, error_message, COUNT(*) as n, MAX(synced_at) as last_at, SUBSTRING_INDEX(GROUP_CONCAT(DISTINCT erply_entity_id SEPARATOR ','), ',', 3) as ids")
-            ->groupBy('entity_type', 'error_message')->orderByDesc('n')->limit($limit)->get()
-            ->map(fn ($r) => ['entity' => $r->entity_type, 'message' => self::clean($r->error_message, 140, true), 'count' => (int) $r->n, 'last_at' => $r->last_at, 'ids' => array_values(array_filter(explode(',', (string) $r->ids)))])->values()->all();
+        return (clone $query)->where('level', 'error')->whereNotNull('message')
+            ->selectRaw('category, message, COUNT(*) as n, MAX(created_at) as last_at')
+            ->groupBy('category', 'message')->orderByDesc('n')->limit($limit)->get()
+            ->map(fn ($r) => ['category' => $r->category, 'message' => self::clean($r->message, 140, true), 'count' => (int) $r->n, 'last_at' => $r->last_at])->values()->all();
     }
 
-    /** The newest failed rows of such a query (masked message, record id, retries). */
+    /** The newest error rows of such a query (masked message). */
     public static function recentFailuresOf($query, int $limit = 5): array
     {
-        return (clone $query)->where('status', 'failed')->orderByDesc('synced_at')->orderByDesc('id')->limit($limit)
-            ->get(['entity_type', 'erply_entity_id', 'error_message', 'retry_count', 'synced_at'])
-            ->map(fn ($r) => ['entity' => $r->entity_type, 'record' => $r->erply_entity_id, 'message' => self::clean($r->error_message, 140, true), 'retries' => (int) $r->retry_count, 'at' => $r->synced_at])->values()->all();
+        return (clone $query)->where('level', 'error')->orderByDesc('created_at')->orderByDesc('id')->limit($limit)
+            ->get(['category', 'message', 'created_at'])
+            ->map(fn ($r) => ['category' => $r->category, 'message' => self::clean($r->message, 140, true), 'at' => $r->created_at])->values()->all();
     }
 
     public static function counts($r): array
     {
         $n = fn ($k) => (int) ($r->$k ?? 0);
 
-        return ['total' => $n('total'), 'success' => $n('success'), 'failed' => $n('failed'), 'pending' => $n('pending'), 'skipped' => $n('skipped'), 'retried' => $n('retried')];
+        return ['total' => $n('total'), 'info' => $n('info'), 'warning' => $n('warning'), 'error' => $n('error')];
     }
 
-    public function summary(string $module, Carbon $from, Carbon $to): array
+    public function summary(Carbon $from, Carbon $to): array
     {
-        return self::counts($this->scope($module, $from, $to)->selectRaw(self::SUM)->first());
+        return self::counts($this->scope($from, $to)->selectRaw(self::SUM)->first());
     }
 
     /** The window of the same length right before this one. @return array{0: Carbon, 1: Carbon} */
@@ -166,38 +141,12 @@ class AnalyticsQuery
         return [$from->copy()->subSeconds($span), $from->copy()->subSecond()];
     }
 
-    /** ERPLY / Shopify totals for the window, whatever module is selected (for the module tabs). */
-    public function perModule(Carbon $from, Carbon $to): array
+    /** Counts per category (Auth, Settings, ...) for the window. */
+    public function categories(Carbon $from, Carbon $to): array
     {
-        // One grouped query by direction, then added up per module (erply_* / shopify_*).
-        $out = ['all' => self::counts(null), 'erply' => self::counts(null), 'shopify' => self::counts(null)];
-        $rows = $this->scope('all', $from, $to)->selectRaw('direction, '.self::SUM)->groupBy('direction')->get();
-        foreach ($rows as $r) {
-            $c = self::counts($r);
-            $module = str_starts_with((string) $r->direction, 'shopify') ? 'shopify' : (str_starts_with((string) $r->direction, 'erply') ? 'erply' : null);
-            foreach ($c as $k => $v) {
-                $out['all'][$k] += $v;
-                if ($module) {
-                    $out[$module][$k] += $v;
-                }
-            }
-        }
-
-        return $out;
-    }
-
-    public function flows(string $module, Carbon $from, Carbon $to): array
-    {
-        $rows = $this->scope($module, $from, $to)->selectRaw('direction, '.self::SUM)->groupBy('direction')->orderByDesc('total')->get();
-
-        return $rows->map(fn ($r) => ['direction' => $r->direction, 'name' => self::FLOWS[$r->direction] ?? str_replace('_', ' ', (string) $r->direction)] + self::counts($r))->values()->all();
-    }
-
-    public function entities(string $module, Carbon $from, Carbon $to): array
-    {
-        return $this->scope($module, $from, $to)->selectRaw('entity_type, MAX(synced_at) as last_at, '.self::SUM)
-            ->groupBy('entity_type')->orderByDesc('total')->get()
-            ->map(fn ($r) => ['entity' => $r->entity_type, 'last_at' => $r->last_at] + self::counts($r))->values()->all();
+        return $this->scope($from, $to)->selectRaw('category, MAX(created_at) as last_at, '.self::SUM)
+            ->groupBy('category')->orderByDesc('total')->get()
+            ->map(fn ($r) => ['category' => (string) $r->category, 'last_at' => $r->last_at] + self::counts($r))->values()->all();
     }
 
     /** One short line of error text; with $mask emails and long numbers (ids, phone numbers) are hidden for the agent. */
@@ -212,29 +161,27 @@ class AnalyticsQuery
         return mb_substr(trim($t), 0, $max);
     }
 
-    public function topErrors(string $module, Carbon $from, Carbon $to, int $limit = 8, bool $mask = false): array
+    public function topErrors(Carbon $from, Carbon $to, int $limit = 8, bool $mask = false): array
     {
-        return $this->scope($module, $from, $to)->where('status', 'failed')->whereNotNull('error_message')
-            ->selectRaw('entity_type, error_message, COUNT(*) as n, MAX(synced_at) as last_at')
-            ->groupBy('entity_type', 'error_message')->orderByDesc('n')->limit($limit)->get()
-            ->map(fn ($r) => ['entity' => $r->entity_type, 'message' => self::clean($r->error_message, $mask ? 140 : 200, $mask), 'count' => (int) $r->n, 'last_at' => $r->last_at])->values()->all();
-    }
-    public function recentFailures(string $module, Carbon $from, Carbon $to, int $limit = 10): array
-    {
-        return $this->scope($module, $from, $to)->where('status', 'failed')->orderByDesc('synced_at')->orderByDesc('id')->limit($limit)
-            ->get(['id', 'direction', 'entity_type', 'erply_entity_id', 'error_message', 'retry_count', 'synced_at'])
-            ->map(fn ($r) => [
-                'id' => $r->id, 'direction' => $r->direction, 'entity' => $r->entity_type, 'entity_id' => $r->erply_entity_id,
-                'message' => mb_substr((string) $r->error_message, 0, 240), 'retries' => (int) $r->retry_count, 'at' => $r->synced_at,
-            ])->values()->all();
+        return $this->scope($from, $to)->where('level', 'error')->whereNotNull('message')
+            ->selectRaw('category, message, COUNT(*) as n, MAX(created_at) as last_at')
+            ->groupBy('category', 'message')->orderByDesc('n')->limit($limit)->get()
+            ->map(fn ($r) => ['category' => (string) $r->category, 'message' => self::clean($r->message, $mask ? 140 : 200, $mask), 'count' => (int) $r->n, 'last_at' => $r->last_at])->values()->all();
     }
 
-    /** Success / failed bars: per hour when the window is up to 48 hours, per day otherwise. */
-    public function trend(string $module, Carbon $from, Carbon $to): array
+    public function recentFailures(Carbon $from, Carbon $to, int $limit = 10): array
+    {
+        return $this->scope($from, $to)->where('level', 'error')->orderByDesc('created_at')->orderByDesc('id')->limit($limit)
+            ->get(['id', 'category', 'message', 'created_at'])
+            ->map(fn ($r) => ['id' => $r->id, 'category' => (string) $r->category, 'message' => mb_substr((string) $r->message, 0, 240), 'at' => $r->created_at])->values()->all();
+    }
+
+    /** Entries / error bars: per hour when the window is up to 48 hours, per day otherwise. */
+    public function trend(Carbon $from, Carbon $to): array
     {
         $hourly = $from->diffInHours($to) <= 48;
-        $bucket = $hourly ? "DATE_FORMAT(synced_at, '%Y-%m-%d %H:00:00')" : 'DATE(synced_at)';
-        $rows = $this->scope($module, $from, $to)->selectRaw("{$bucket} as b, ".self::SUM)->groupBy('b')->get()->keyBy('b');
+        $bucket = $hourly ? "DATE_FORMAT(created_at, '%Y-%m-%d %H:00:00')" : 'DATE(created_at)';
+        $rows = $this->scope($from, $to)->selectRaw("{$bucket} as b, ".self::SUM)->groupBy('b')->get()->keyBy('b');
 
         $points = [];
         $cursor = $hourly ? $from->copy()->startOfHour() : $from->copy()->startOfDay();
@@ -258,8 +205,8 @@ class AnalyticsQuery
         ];
     }
 
-    public function lastSyncAt(): ?string
+    public function lastActivityAt(): ?string
     {
-        return CompanyDB::table('sync_log')->where('mode', $this->mode)->max('synced_at');
+        return CompanyDB::table('activity_log')->max('created_at');
     }
 }

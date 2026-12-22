@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\User;
 use App\Support\Realtime;
 use Closure;
 use Illuminate\Support\Facades\Broadcast;
@@ -9,7 +10,6 @@ use Mockery;
 use Modules\Company\Services\CurrentCompany;
 use Modules\Settings\Models\AppSetting;
 use RuntimeException;
-use App\Models\User;
 use Tests\TestCase;
 
 /**
@@ -43,8 +43,20 @@ class RealtimeChannelsTest extends TestCase
     {
         $cb = $this->channel('system-monitor');
 
-        $this->assertTrue($cb(new class { public function isSuperAdmin() { return true; } }));
-        $this->assertFalse($cb(new class { public function isSuperAdmin() { return false; } }));
+        $this->assertTrue($cb(new class
+        {
+            public function isSuperAdmin()
+            {
+                return true;
+            }
+        }));
+        $this->assertFalse($cb(new class
+        {
+            public function isSuperAdmin()
+            {
+                return false;
+            }
+        }));
     }
 
     public function test_realtime_does_nothing_and_never_throws_when_not_configured(): void

@@ -8,7 +8,6 @@ use RecursiveIteratorIterator;
 
 class DashboardServiceProvider extends ServiceProvider
 {
-
     protected string $name = 'Dashboard';
 
     protected string $nameLower = 'dashboard';
@@ -105,7 +104,6 @@ class DashboardServiceProvider extends ServiceProvider
         $this->publishes([$sourcePath => $viewPath], ['views', $this->nameLower.'-module-views']);
 
         $this->loadViewsFrom(array_merge($this->getPublishableViewPaths(), [$sourcePath]), $this->nameLower);
-
     }
 
     /**

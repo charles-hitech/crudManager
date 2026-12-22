@@ -132,6 +132,7 @@ class UiMigrator
 
         return ['enabled' => $m['enabled'], 'until' => $m['enabled'] ? $m['until'] : null, 'minutes' => $m['minutes'], 'locks' => $locks];
     }
+
     /**
      * An ALTER first needs the table's metadata lock; while it waits behind a long query, every new query on that
      * table queues behind the ALTER and the app freezes. Limit that wait so the ALTER fails instead (the migration

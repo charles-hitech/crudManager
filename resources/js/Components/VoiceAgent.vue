@@ -346,7 +346,8 @@ function setGender(g) {
 
 const reply = (text, card = null, extra = {}) => {
     push({ who: 'agent', text, ...(card ? { card } : {}), ...extra });
-    speak(text);
+    // An AI service's answer is shown as text only: the agent's voice reads its own fixed replies, never AI-written text.
+    if (!extra.ai) speak(text);
 };
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
@@ -360,7 +361,7 @@ async function getJson(url, params = {}, ttl = 30000) {
     if (hit && Date.now() - hit.at < ttl) return hit.data;
     controller?.abort();
     controller = new AbortController();
-    const { data } = await window.axios.get(url, { params, signal: controller.signal });
+    const { data } = await window.__http.get(url, { params, signal: controller.signal });
     cache.set(key, { at: Date.now(), data });
 
     return data;
@@ -384,7 +385,6 @@ const REPORTS = {
     security: { url: '/voice/security', build: securityReport, needs: 'security', failText: "I couldn't load the security summary." },
     monitor: { url: '/voice/monitor', build: monitorReport, needs: 'system-monitor', failText: "I couldn't load the system monitor summary." },
     guide: { url: '/voice/guide', build: guideReport, needs: 'settings', failText: "I couldn't load that explanation." },
-    conditions: { url: '/voice/conditions', build: conditionsReport, needs: 'settings', failText: "I couldn't load the push and pull conditions." },
     menu: { url: '/voice/menu', build: menuReport, needs: null, failText: "I couldn't load that menu's summary." }, // access is the menu itself, checked below and on the server
 };
 
@@ -623,9 +623,15 @@ function onKey(e) {
 }
 
 function closePanel() {
+    // Keep the page where it was: drop the keyboard, remember the scroll, and never let focus() scroll the document.
+    const y = window.scrollY;
+    document.activeElement?.blur?.();
     open.value = false;
     view.value = 'chat';
-    nextTick(() => fabEl.value?.focus());
+    nextTick(() => {
+        if (window.matchMedia('(min-width: 768px)').matches) fabEl.value?.focus({ preventScroll: true });
+        if (Math.abs(window.scrollY - y) > 1) window.scrollTo({ top: y, behavior: 'instant' });
+    });
 }
 
 // Bold the part of a menu name that matches what was typed.
@@ -711,7 +717,7 @@ const ASK_ABOUT = /\b(tell|about|summary|summari[sz]e|status|fail|failed|failure
 
 const ISSUE_WORDS = /\b(sync|syncs|issue|issues|error|errors|fail|failed|failure|failures|problem|problems|status|today)\b/;
 const ORDINALS = [[/^(yes|yeah|yep|ok|okay|sure|first|first one|one|1|the first)\b/, 0], [/^(second|second one|two|2|the second)\b/, 1], [/^(third|third one|three|3|the third)\b/, 2]];
-const HELP = 'You can ask for a project overview, the daily summary, the analytics report or a company-wise report, ask about sync issues, ask which cron jobs are active or off, ask about push and pull conditions, ask for a security, system monitor, database activity, data protection or attacks summary, ask how security, feature settings, or a process like Shopify push works, or say a menu name, or what it does, and I will open it.';
+const HELP = 'You can ask for a project overview, the daily summary, the analytics report or a company-wise report, ask which cron jobs are active or off, ask for a security, system monitor, database activity, data protection or attacks summary, ask how security, feature settings, or a process works, or say a menu name, or what it does, and I will open it.';
 
 // ---- AI fallback: for a question nothing above could match, when a super admin switched the AI assistant on for this company.
 // The server picks the company's service and key (the browser never sees them) and only sends data this user may already read.
@@ -722,7 +728,7 @@ async function askAi(text) {
     if (!aiOn.value) return false;
     busy.value = true;
     try {
-        const { data } = await window.axios.post('/voice/ask', { q: text, history: aiTurns.slice(-4), lang: langCode.value });
+        const { data } = await window.__http.post('/voice/ask', { q: text, history: aiTurns.slice(-4), lang: langCode.value });
         if (data?.ok && data.text) {
             reply(data.text, null, { ai: true, aiLabel: data.label || '', aiSwitched: !!data.fell_back });
             aiTurns.push({ role: 'user', content: text }, { role: 'assistant', content: data.text });
@@ -737,12 +743,80 @@ async function askAi(text) {
 
     return false;
 }
+// ---- Actions (order status lookup, cron on/off, ...). The server decides everything: a read is answered, a change returns a
+// summary and waits for the user's Master PIN; anything not allowed comes back as a fixed message with an "Open <menu>" button.
+const actionDlg = ref(null); // { token, summary, pin, error, busy }
+const actionCard = (title, open, opens = null) => (open ? { title, open, ...(opens && opens.length > 1 ? { opens } : {}) } : null);
+/** @returns {Promise<boolean>} true when the phrase was an action (and something was said) */
+const actionChoices = ref(null); // { phrase, items: [{ key, label, group }] } when several jobs fit the words
+async function tryAction(text, pick = null) {
+    try {
+        const { data } = await window.__http.post('/voice/action/propose', { phrase: text, ...(pick ? { pick } : {}) });
+        if (data.kind === 'none') return false;
+        if (data.kind === 'choose') {
+            actionChoices.value = { phrase: text, items: data.choices };
+            reply(data.text);
+
+            return true;
+        }
+        actionChoices.value = null;
+        if (data.kind === 'info') {
+            reply(data.text);
+
+            return true;
+        }
+        if (data.kind === 'confirm') {
+            actionDlg.value = { token: data.token, summary: data.summary, pin: '', error: '', busy: false };
+            reply(`${data.summary}. Enter your Master PIN below to confirm, or cancel.`);
+
+            return true;
+        }
+        reply(data.text, actionCard(data.kind === 'read' ? 'Result' : 'Not done', data.open, data.opens));
+
+        return true;
+    } catch {
+        return false; // busy / offline / throttled: the normal reply follows
+    }
+}
+async function confirmAction() {
+    const d = actionDlg.value;
+    if (!d || d.busy) return;
+    if (!/^\d{4}$/.test(d.pin)) { d.error = 'Enter your 4 digit Master PIN.'; return; }
+    d.busy = true;
+    d.error = '';
+    try {
+        const { data } = await window.__http.post('/voice/action/confirm', { token: d.token, master_password: d.pin });
+        actionDlg.value = null;
+        reply(data.text, actionCard('Done', data.open));
+    } catch (e) {
+        const r = e.response;
+        if (r?.status === 410) {
+            actionDlg.value = null;
+            reply(r.data?.text || 'This request expired. Ask the agent again.');
+        } else if (r?.data?.kind === 'relay') {
+            actionDlg.value = null;
+            reply(r.data.text, actionCard('Not done', r.data.open));
+        } else {
+            d.error = r?.data?.message || 'Could not confirm. Nothing was changed.';
+            d.pin = '';
+            d.busy = false;
+        }
+    }
+}
+function cancelAction() {
+    if (!actionDlg.value) return;
+    actionDlg.value = null;
+    reply('Cancelled. Nothing was changed.');
+}
+
 const looksLikeQuestion = (t) => /\?\s*$/.test(t) || t.trim().split(/\s+/).length >= 3;
 
 async function handle(raw) {
     const text = (raw ?? '').trim();
     if (!text) return;
     say('you', text);
+    actionDlg.value = null; // a new message drops an unconfirmed action
+    actionChoices.value = null;
     const q = normalize(text);
 
     // Another language, or text with no Latin letters (normalize() would empty it): the built-in English matching cannot read it, so the AI answers.
@@ -759,6 +833,8 @@ async function handle(raw) {
             return openMenu(choice);
         }
     }
+
+    if (text.split(/\s+/).length >= 2 && (await tryAction(text))) return;
 
     const intent = detectIntent(text);
     if (intent === 'help') return reply(HELP);
@@ -871,7 +947,6 @@ const about = computed(() => {
             { label: 'Daily summary', ok: hasMenu('analytics') },
             { label: 'Analytics report', ok: hasMenu('analytics') },
             { label: 'Cron jobs (active / off)', ok: hasMenu('workflow') },
-            { label: 'Push and pull conditions', ok: hasMenu('settings') },
             { label: 'Security summary (last scan, protections, alerts sent)', ok: hasMenu('security') },
             { label: 'Database activity (changes made from the screens)', ok: hasMenu('database-manage') },
             { label: 'Data protection (encrypted columns, plain-text risks)', ok: hasMenu('security') },
@@ -1028,7 +1103,7 @@ onBeforeUnmount(() => {
                                 <div v-if="m.card" class="voice-report">
                                     <div class="voice-report-title">{{ m.card.title }}<span v-if="m.card.mode" :class="['voice-mode', m.card.mode]" :title="m.card.mode === 'live' ? 'Numbers from the live mode' : 'Numbers from the demo mode, not real data'">{{ m.card.mode === 'live' ? 'LIVE' : 'DEMO' }}</span></div>
                                     <div v-if="m.card.filter" class="voice-filter">
-                                        <div v-if="!MODULE_LESS.includes(m.card.filter.kind)" class="voice-seg" role="group" aria-label="Module">
+                                        <div v-if="MODULE_OPTS.length > 1 && !MODULE_LESS.includes(m.card.filter.kind)" class="voice-seg" role="group" aria-label="Module">
                                             <button v-for="o in MODULE_OPTS" :key="o.k" type="button" :class="{ active: m.card.filter.module === o.k }" @click="refilter(m.src, { module: o.k })">{{ o.l }}</button>
                                         </div>
                                         <select class="voice-select" :value="m.card.filter.range" aria-label="Period" @change="onRange(m.src, $event.target.value)">
@@ -1059,7 +1134,8 @@ onBeforeUnmount(() => {
                                         <div v-if="m.card.table.rows.length > 12" class="voice-report-note">+{{ m.card.table.rows.length - 12 }} more companies, see the Analytics Report.</div>
                                     </div>
                                     <ol v-if="m.card.steps" class="voice-steps"><li v-for="(s, j) in m.card.steps" :key="j">{{ s }}</li></ol>
-                                    <button v-if="m.card.open" type="button" class="voice-open-btn" @click="openMenu({ label: m.card.open.label, route: m.card.open.route })"><i class="bi bi-box-arrow-up-right"></i> Open {{ m.card.open.label }}</button>
+                                    <template v-if="m.card.opens"><button v-for="(o, j) in m.card.opens" :key="j" type="button" class="voice-open-btn" style="margin-right:6px" @click="openMenu({ label: o.label, route: o.route })"><i class="bi bi-box-arrow-up-right"></i> Open {{ o.label }}</button></template>
+                                    <button v-else-if="m.card.open" type="button" class="voice-open-btn" @click="openMenu({ label: m.card.open.label, route: m.card.open.route })"><i class="bi bi-box-arrow-up-right"></i> Open {{ m.card.open.label }}</button>
                                     <div v-if="m.card.note" class="voice-report-note">{{ m.card.note }}</div>
                                     <div v-if="m.card.filter && tz" class="voice-report-note">Times are in {{ tz }}.</div>
                                 </div>
@@ -1067,6 +1143,24 @@ onBeforeUnmount(() => {
                             </div>
                         </div>
                     </template>
+                    <div v-if="actionChoices" class="voice-msg agent">
+                        <div class="voice-bubble voice-pin">
+                            <div class="voice-pin-row">
+                                <button v-for="c in actionChoices.items" :key="c.key" type="button" class="voice-open-btn" style="margin-top:0" @click="tryAction(actionChoices.phrase, c.key)">{{ c.label }}<small v-if="c.group"> · {{ c.group }}</small></button>
+                                <button type="button" class="voice-open-btn" style="margin-top:0" @click="actionChoices = null; reply('Cancelled. Nothing was changed.')">Cancel</button>
+                            </div>
+                        </div>
+                    </div>
+                    <div v-if="actionDlg" class="voice-msg agent">
+                        <div class="voice-bubble voice-pin">
+                            <div class="voice-pin-row">
+                                <input v-model="actionDlg.pin" type="password" inputmode="numeric" maxlength="4" autocomplete="off" class="voice-date" placeholder="Master PIN" aria-label="Master PIN" @keyup.enter="confirmAction" />
+                                <button type="button" class="voice-apply" :disabled="actionDlg.busy" @click="confirmAction">Confirm</button>
+                                <button type="button" class="voice-open-btn" style="margin-top:0" @click="cancelAction">Cancel</button>
+                            </div>
+                            <span v-if="actionDlg.error" class="voice-filter-error">{{ actionDlg.error }}</span>
+                        </div>
+                    </div>
                     <div v-if="busy" class="voice-msg agent"><span class="voice-bubble text-muted">Checking…</span></div>
                 </div>
                 <button v-if="!nearBottom" type="button" class="voice-latest" @click="scrollDown(true)"><i class="bi bi-arrow-down"></i> Latest</button>
@@ -1306,6 +1400,8 @@ onBeforeUnmount(() => {
 :global([data-bs-theme='dark']) .voice-select, :global([data-bs-theme='dark']) .voice-date { color-scheme: dark; }
 .voice-filter-custom { flex: 1 0 100%; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: 4px; }
 .voice-apply { border: 0; padding: 0 14px; font-weight: 600; color: #fff; background: var(--accent); cursor: pointer; }
+.voice-pin-row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.voice-pin-row input { width: 110px; }
 .voice-filter-error { flex: 1 0 100%; font-size: 0.72rem; color: #dc2626; }
 
 /* One scrollable row per chip group, so they never eat the chat height */
@@ -1391,5 +1487,15 @@ onBeforeUnmount(() => {
     .voice-chip, .voice-chip-grid .voice-chip { flex: none; max-width: none; scroll-snap-align: start; padding: 6px 13px; font-size: 0.8rem; }
     .voice-form { padding: 8px 8px calc(8px + env(safe-area-inset-bottom) * 0); }
     .voice-input .form-control { font-size: 16px; }
+
+    /* Cleaner phone look */
+    .voice-tool { min-height: 40px; }
+    .voice-tool[aria-label="Close"] { background: rgba(var(--accent-rgb), 0.1); color: var(--accent-dark); }
+    .voice-log { padding: 0.6rem; gap: 0.45rem; }
+    .voice-bubble { max-width: 92%; font-size: 0.92rem; line-height: 1.4; }
+    .voice-msg:not(.you) .voice-bubble { border: 1px solid var(--card-border); }
+    .voice-time { font-size: 0.62rem; opacity: 0.45; }
+    .voice-day span { font-size: 0.68rem; opacity: 0.85; }
+    .voice-form { box-shadow: 0 -4px 12px rgba(15, 23, 42, 0.06); }
 }
 </style>

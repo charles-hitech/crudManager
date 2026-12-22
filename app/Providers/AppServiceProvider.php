@@ -2,12 +2,16 @@
 
 namespace App\Providers;
 
-use App\View\Composers\SidebarComposer;
+use App\Support\Modules\ModuleRegistry;
+use App\Support\OpsAlerts;
 use App\Support\RequestLimits;
+use App\Support\ReverbSettings;
+use App\View\Composers\SidebarComposer;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\URL;
 use Illuminate\Support\Facades\View;
@@ -25,7 +29,18 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
-        //
+        $this->app->singleton(ModuleRegistry::class, fn () => new ModuleRegistry(
+            base_path('Modules'),
+            base_path('modules_statuses.json'),
+        ));
+
+        // Every enabled module (modules_statuses.json) registers its own Modules\<Name>\Providers\<Name>ServiceProvider.
+        $registry = $this->app->make(ModuleRegistry::class);
+        foreach ($registry->enabled() as $name) {
+            if (class_exists($provider = $registry->providerClass($name))) {
+                $this->app->register($provider);
+            }
+        }
     }
 
     /**
@@ -36,7 +51,7 @@ class AppServiceProvider extends ServiceProvider
         View::composer('layouts.app', SidebarComposer::class);
 
         // Failed queue jobs piling up -> push alert (OpsAlerts throttles it).
-        \Illuminate\Support\Facades\Queue::failing(fn () => \App\Support\OpsAlerts::failedJobs());
+        Queue::failing(fn () => OpsAlerts::failedJobs());
 
         // Behind Cloudflare / a reverse proxy the app can see plain http. If APP_URL is https, always
         // generate https URLs and redirects so the browser never gets a blocked mixed-content redirect.
@@ -46,7 +61,7 @@ class AppServiceProvider extends ServiceProvider
 
         // Reverb connection saved in Settings > General (database) overrides the .env values. Never fatal.
         try {
-            \App\Support\ReverbSettings::apply();
+            ReverbSettings::apply();
         } catch (\Throwable) {
         }
 

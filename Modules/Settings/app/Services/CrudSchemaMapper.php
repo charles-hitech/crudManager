@@ -2,6 +2,7 @@
 
 namespace Modules\Settings\Services;
 
+use App\Support\ColumnCrypt;
 use Illuminate\Validation\ValidationException;
 
 /**
@@ -22,7 +23,7 @@ class CrudSchemaMapper
 
     /** Never shown or edited from a generic screen. */
     /**
-     * Tables that never appear in Data Studio: they hold credentials (`settings` / `app_settings` keep the Erply and Shopify
+     * Tables that never appear in Data Studio: they hold credentials (`settings` / `app_settings` keep API
      * keys as rows), session / queue payloads or raw API traffic. Every other table can have a screen; the ones outside
      * SchemaInspector::allowedTables() (users, roles, companies, menus...) are read-only.
      */
@@ -73,12 +74,8 @@ class CrudSchemaMapper
     public const SECRET = ['password', 'remember_token', 'api_token', 'token', 'secret', 'access_token', 'refresh_token', 'two_factor_secret', 'two_factor_recovery_codes'];
 
     public const STATUS_PRESETS = [
-        'sync' => [['pending', 'Pending', 'warning'], ['synced', 'Synced', 'success'], ['failed', 'Failed', 'danger'], ['skipped', 'Skipped', 'secondary']],
         'active' => [['active', 'Active', 'success'], ['inactive', 'Inactive', 'secondary']],
     ];
-
-    /** Tables that can push / pull. Empty since the ERPLY and Shopify integrations were removed (kept so the config shape is unchanged). */
-    public const SYNC_TABLES = [];
 
     /** @param array<string,array> $columns SchemaInspector::table()['columns'] */
     public static function defaultConfig(string $table, array $columns, array $indexes = [], array $refs = []): array
@@ -109,7 +106,6 @@ class CrudSchemaMapper
         }
 
         $statusCol = self::guessStatusColumn($columns);
-        $sync = self::SYNC_TABLES[$table] ?? null;
 
         return [
             'columns' => $cols,
@@ -125,14 +121,6 @@ class CrudSchemaMapper
             'analytics' => self::ANALYTICS_DEFAULT,
             'live' => ['counts' => true, 'list' => true],
             'toggles' => [],
-            'sync' => [
-                'erply_pull' => ['enabled' => false, 'entity' => $sync['pull'] ?? null],
-                'shopify_push' => ['enabled' => false, 'entity' => $sync['push'] ?? null],
-            ],
-            'can_sync' => [
-                'erply_pull' => (bool) ($sync['pull'] ?? null) && isset($columns[$sync['erply_id']]),
-                'shopify_push' => (bool) ($sync['push'] ?? null) && isset($columns['shopify_sync_status']),
-            ],
         ];
     }
 
@@ -283,7 +271,7 @@ class CrudSchemaMapper
 
     private static function guessStatusColumn(array $columns): ?string
     {
-        foreach (['shopify_sync_status', 'sync_status', 'status'] as $c) {
+        foreach (['status'] as $c) {
             if (isset($columns[$c])) {
                 return $c;
             }
@@ -299,7 +287,7 @@ class CrudSchemaMapper
         if ($enum) {
             return array_map(fn ($o) => ['value' => $o['value'], 'label' => ucfirst($o['value']), 'color' => $colors[$o['value']] ?? 'secondary'], $enum);
         }
-        $p = self::STATUS_PRESETS['sync'];
+        $p = self::STATUS_PRESETS['active'];
 
         return array_map(fn ($r) => ['value' => $r[0], 'label' => $r[1], 'color' => $r[2]], $p);
     }
@@ -387,20 +375,10 @@ class CrudSchemaMapper
             if (in_array($scope, ['field_visible', 'validation'], true) && ! in_array($target, $colNames, true)) {
                 throw ValidationException::withMessages(["config.conditions.$i.target" => 'Pick the column this condition applies to.']);
             }
-            if ($scope === 'row_action' && ! in_array($target, ['edit', 'delete', 'push', 'pull'], true)) {
+            if ($scope === 'row_action' && ! in_array($target, ['edit', 'delete'], true)) {
                 throw ValidationException::withMessages(["config.conditions.$i.target" => 'Pick the action this condition applies to.']);
             }
             $conds[] = ['scope' => $scope, 'target' => $scope === 'list_filter' ? '' : $target, 'logic' => ($cond['logic'] ?? 'AND') === 'OR' ? 'OR' : 'AND', 'rules' => $rules];
-        }
-
-        $sync = self::SYNC_TABLES[$table] ?? null;
-        $push = (bool) ($in['sync']['shopify_push']['enabled'] ?? false);
-        $pull = (bool) ($in['sync']['erply_pull']['enabled'] ?? false);
-        if ($push && (! ($sync['push'] ?? null) || ! isset($columns['shopify_sync_status']))) {
-            throw ValidationException::withMessages(['config.sync.shopify_push' => 'This table cannot be pushed to Shopify.']);
-        }
-        if ($pull && (! ($sync['pull'] ?? null) || ! isset($columns[$sync['erply_id']]))) {
-            throw ValidationException::withMessages(['config.sync.erply_pull' => 'This table cannot be pulled from Erply.']);
         }
 
         return [
@@ -421,10 +399,6 @@ class CrudSchemaMapper
             'analytics' => self::sanitizeAnalytics((array) ($in['analytics'] ?? []), $cols, $status, $table),
             'live' => ['counts' => (bool) ($in['live']['counts'] ?? true), 'list' => (bool) ($in['live']['list'] ?? true)],
             'toggles' => self::sanitizeToggles($in['toggles'] ?? [], $cols, $status),
-            'sync' => [
-                'erply_pull' => ['enabled' => $pull, 'entity' => $sync['pull'] ?? null],
-                'shopify_push' => ['enabled' => $push, 'entity' => $sync['push'] ?? null],
-            ],
         ];
     }
 
@@ -519,14 +493,14 @@ class CrudSchemaMapper
      * "Show this screen in Analytics": which columns the report tracks. Every column must be one of the screen's own
      * (already sanitised) columns of a fitting type, and never an encrypted one. Bad picks are dropped quietly.
      *
-     * @param  list<array>  $cols    the sanitised config columns
+     * @param  list<array>  $cols  the sanitised config columns
      * @return array{enabled:bool,label:string,date:string,group:list<string>,sum:list<string>,filters:list<string>,columns:list<string>}
      */
     public static function sanitizeAnalytics(array $in, array $cols, ?array $status, string $table): array
     {
         $byName = [];
         foreach ($cols as $c) {
-            if (! \App\Support\ColumnCrypt::isEncrypted($table, $c['name'])) {
+            if (! ColumnCrypt::isEncrypted($table, $c['name'])) {
                 $byName[$c['name']] = $c['field_type'] ?? 'text';
             }
         }
@@ -560,6 +534,7 @@ class CrudSchemaMapper
     }
 
     public const COUNT_COLORS = ['primary', 'secondary', 'success', 'danger', 'warning', 'info', 'dark'];
+
     /** Width of the count cards on the list: compact, medium, wide, or fill (equal cards across the whole row). */
     public const COUNT_SIZES = ['compact', 'medium', 'wide', 'fill'];
 

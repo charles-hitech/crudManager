@@ -23,7 +23,7 @@ interface PushProvider
     /**
      * Send one message to one device.
      *
-     * @param array{title: string, body: string, url: string, tag?: string} $message
+     * @param  array{title: string, body: string, url: string, tag?: string}  $message
      * @return 'ok'|'gone'|'retry' gone = the device is dead and must be removed
      */
     public function send(PushDevice $device, array $message): string;

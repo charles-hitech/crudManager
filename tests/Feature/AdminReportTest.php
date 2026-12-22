@@ -17,7 +17,7 @@ class AdminReportTest extends TestCase
         $method = new \ReflectionMethod(AdminReport::class, 'verdict');
         $method->setAccessible(true);
 
-        return $method->invoke(new AdminReport(), $m);
+        return $method->invoke(new AdminReport, $m);
     }
 
     public function test_everything_fine_is_healthy(): void

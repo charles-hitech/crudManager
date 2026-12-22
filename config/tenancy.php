@@ -30,7 +30,7 @@ return [
     |
     */
     'tables' => [
-        'activity_log', 'api_payloads', 'settings', 'sync_log', 'sync_state',
+        'activity_log', 'settings',
     ],
 
     /** Baseline schema file loaded into a new company database. */

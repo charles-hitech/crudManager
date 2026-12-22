@@ -17,7 +17,7 @@ const appName = computed(() => page.props.app?.name || 'SyncCare');
 const version = computed(() => page.props.app?.version || '');
 // After 5 wrong attempts the server blocks this IP for 60 s (App\Support\LoginThrottle). The page then disables
 // Sign in and counts down: the seconds arrive as a prop (page load / refresh) or as a flash (right after the 5th try).
-const props = defineProps({ lockSeconds: { type: Number, default: 0 } });
+const props = defineProps({ lockSeconds: { type: Number, default: 0 }, rememberDays: { type: Number, default: 30 } });
 const lockLeft = ref(0);
 let lockTimer = null;
 const stopLockTimer = () => {
@@ -72,7 +72,7 @@ watch(() => form.login, (value) => {
 onBeforeUnmount(() => clearTimeout(accentTimer));
 
 // Remembered username/email only (never the password) so returning users just type their password.
-const EMAIL_KEY = 'erply-remember-email';
+const EMAIL_KEY = 'crud-remember-email';
 const store = {
     get: () => { try { return localStorage.getItem(EMAIL_KEY); } catch { return null; } },
     set: (v) => { try { localStorage.setItem(EMAIL_KEY, v); } catch { /* storage unavailable */ } },
@@ -123,20 +123,21 @@ const submit = () => {
 const onPwKey = (e) => (capsLock.value = !!e.getModifierState?.('CapsLock'));
 
 const points = [
-    'Manage companies, users and access in one place',
-    'Scheduled maintenance jobs, backups and security scans',
-    'Every action is logged, so you can see exactly what changed',
+    'Companies, users and roles with fine-grained menu access',
+    'Dashboards, analytics and Data Studio screens for any table',
+    'Every change is logged, so you can see exactly what changed',
 ];
 </script>
 
 <template>
     <Head title="Login · SyncCare" />
     <div class="lg-shell">
-        <!-- Left: what SyncCare does -->
+        <!-- Left: what the app does -->
         <aside class="lg-side d-none d-lg-flex">
             <div class="lg-side-body">
-                <h1>Welcome to SyncCare.</h1>
-                <p>Manage your companies, users, schedules and system health in one place.</p>
+                <h1>One place to manage your companies, users and data.</h1>
+                <p>Crud Manager is a multi-company admin app: users and roles, menus, dashboards, data screens and logs, with every change recorded.</p>
+
 
                 <ul class="lg-points">
                     <li v-for="p in points" :key="p"><i class="bi bi-check2"></i>{{ p }}</li>
@@ -182,7 +183,7 @@ const points = [
 
                     <label class="lg-remember">
                         <input id="remember" v-model="form.remember" type="checkbox" />
-                        <span>Keep me signed in on this device</span>
+                        <span>Keep me signed in on this device for {{ rememberDays }} {{ rememberDays === 1 ? 'day' : 'days' }}</span>
                     </label>
 
                     <button type="submit" class="lg-submit" :disabled="form.processing || lockLeft > 0">
@@ -191,8 +192,6 @@ const points = [
                         {{ lockLeft > 0 ? `Try again in ${lockLeft}s` : form.processing ? 'Signing in…' : 'Sign in' }}
                     </button>
                 </form>
-
-                <p class="lg-help">Forgot your password? Ask your administrator to reset it.</p>
             </div>
             <p v-if="version" class="lg-version">{{ appName }} {{ version }}</p>
             <p class="lg-foot-m d-lg-none">&copy; {{ new Date().getFullYear() }} SyncCare · RetailCare Australia</p>
@@ -213,22 +212,6 @@ body.login-page { background: var(--main-bg, #f4f7fb); background-image: none; m
 .lg-side h1 { font-size: 2.2rem; font-weight: 700; line-height: 1.2; letter-spacing: -.02em; margin: 0 0 14px; }
 .lg-side p { font-size: 1.02rem; line-height: 1.6; color: rgba(255, 255, 255, .85); margin: 0 0 30px; }
 
-.lg-flow { display: flex; align-items: center; gap: 10px; margin-bottom: 30px; }
-/* Three equal logo cards: white tiles keep each brand's own colours readable on the dark panel. */
-.lg-flow { gap: 14px; margin-bottom: 34px; }
-.lg-box { flex: 1 1 0; min-width: 0; max-width: 156px; display: flex; flex-direction: column; align-items: center; gap: 2px; text-align: center; }
-.lg-box-main { flex-grow: 1.35; max-width: 212px; }
-.lg-tile { display: flex; align-items: center; justify-content: center; width: 100%; height: 84px; margin-bottom: 9px; border-radius: 14px; background: #fff; padding: 12px 16px; box-shadow: 0 8px 20px rgba(0, 0, 0, .24); }
-.lg-tile img { display: block; max-width: 100%; max-height: 100%; object-fit: contain; }
-/* Wide wordmarks (ERPLY, SyncCare) fill the tile width; the Shopify bag is square. */
-.lg-brand-wide { width: 100%; height: auto; max-height: 40px; }
-.lg-box:not(.lg-box-main) .lg-brand-wide { width: 78%; }
-.lg-box-main .lg-brand-wide { width: 74%; }
-.lg-brand-square { width: auto; height: 58px; }
-.lg-name { font-size: .95rem; font-weight: 700; line-height: 1.25; }
-.lg-role { font-size: .72rem; font-weight: 500; line-height: 1.25; color: rgba(255, 255, 255, .7); }
-/* Arrows sit level with the middle of the tiles (not of tile + caption). */
-.lg-arrow { flex: 0 0 auto; font-size: 1.35rem; opacity: .9; margin-bottom: 44px; }
 
 .lg-points { list-style: none; padding: 0; margin: 0; display: grid; gap: 10px; }
 .lg-points li { display: flex; align-items: flex-start; gap: 10px; font-size: .95rem; color: rgba(255, 255, 255, .92); }
@@ -254,19 +237,8 @@ body.login-page { background: var(--main-bg, #f4f7fb); background-image: none; m
     /* Small screens: the big "Sign in" heading is hidden to save room (it stays for screen readers); the welcome line stays. */
     .lg-card h2 { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
     .lg-sub { margin-bottom: 20px; font-size: .92rem; }
-    .lg-mini { margin-bottom: 14px; }
 }
 
-.lg-mini { margin: -4px 0 20px; text-align: center; }
-/* No boxes: the logos sit straight on the card. In dark mode they get a white pill so the dark logo stays readable. */
-.lg-mini-row { display: flex; align-items: center; justify-content: center; gap: 14px; }
-.lg-mini-row > i { font-size: .95rem; color: var(--text-muted, #94a3b8); opacity: .8; }
-.lg-mini-tile { display: flex; align-items: center; justify-content: center; height: 30px; }
-.lg-mini-tile img { display: block; height: 100%; width: auto; max-width: 84px; object-fit: contain; }
-.lg-mini-tile:nth-child(3) { height: 34px; }
-[data-bs-theme="dark"] .lg-mini-tile { padding: 3px 10px; border-radius: 999px; background: #fff; }
-.lg-mini-text { display: flex; align-items: center; gap: 12px; margin-top: 16px; font-size: .92rem; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; white-space: nowrap; color: var(--text-main, #0f172a); }
-.lg-mini-text::before, .lg-mini-text::after { content: ''; flex: 1 1 0; height: 2px; border-radius: 2px; background: rgba(var(--accent-rgb, 5, 150, 105), .35); }
 
 .lg-alert { display: flex; align-items: center; gap: 8px; padding: 10px 12px; margin-bottom: 16px; border-radius: 8px; font-size: .9rem; background: rgba(239, 68, 68, .1); color: #dc2626; border: 1px solid rgba(239, 68, 68, .3); }
 

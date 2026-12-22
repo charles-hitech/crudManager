@@ -19,7 +19,7 @@ use Modules\MenuManagement\Services\MenuAccessService;
 use Modules\Settings\Models\AppSetting;
 
 /**
- * Data the SyncCare Agent (footer widget, resources/js/Components/VoiceAgent.vue) reads out.
+ * Data the Crud Manager Agent (footer widget, resources/js/Components/VoiceAgent.vue) reads out.
  * Routes already check login, the menu permission of the matching page and a 60 requests / minute throttle.
  * Here: the agent must be switched on for the company, results are cached for a short time per company + user + filter,
  * error texts are masked, and every report names the mode (demo / live) it was built from.
@@ -68,7 +68,7 @@ class VoiceController extends Controller
         return response()->json(AiAssistant::answer($request->user(), $data['q'], $data['history'] ?? [], $data['lang'] ?? null));
     }
 
-    /** Today's sync outcome plus the most frequent failures, for the agent to read out. */
+    /** Today's activity outcome plus the most frequent errors, for the agent to read out. */
     public function status(Request $request, ModeManager $modeManager)
     {
         $this->enabled();
@@ -77,14 +77,14 @@ class VoiceController extends Controller
         return response()->json($this->cached($request, 'status', $mode, function () use ($mode) {
             $from = now()->startOfDay();
             $to = now();
-            $q = new AnalyticsQuery($mode);
-            $s = $q->summary('all', $from, $to);
+            $q = new AnalyticsQuery;
+            $s = $q->summary($from, $to);
 
             return [
                 'mode' => $mode,
-                'total' => $s['total'], 'success' => $s['success'], 'failed' => $s['failed'], 'pending' => $s['pending'],
-                'errors' => $q->topErrors('all', $from, $to, 3, true),
-                'lastSyncAt' => $q->lastSyncAt(),
+                'total' => $s['total'], 'info' => $s['info'], 'warning' => $s['warning'], 'error' => $s['error'],
+                'errors' => $q->topErrors($from, $to, 3, true),
+                'lastActivityAt' => $q->lastActivityAt(),
             ];
         }));
     }
@@ -98,26 +98,26 @@ class VoiceController extends Controller
         return response()->json((new ProjectReport($modeManager->getActiveMode()))->overview($request->user(), $period));
     }
 
-    /** A period (default today) against the one before it, with entity / module breakdowns. Filters: module, range, from, to. */
+    /** A period (default today) against the one before it, with category breakdown. Filters: range, from, to. */
     public function daily(Request $request, ModeManager $modeManager)
     {
         $this->enabled();
         $mode = $modeManager->getActiveMode();
 
         return response()->json($this->cached($request, 'daily', $mode, function () use ($request, $mode) {
-            $module = AnalyticsQuery::module($request->query('module'));
+            $module = 'activity';
             [$range, $from, $to] = AnalyticsQuery::window($request, 'today');
 
             return (new ProjectReport($mode))->daily($module, $range, $from, $to);
         }));
     }
 
-    /** One row per company the user may use (at most 25 listed). Filters: module, range, from, to. */
+    /** One row per company the user may use (at most 25 listed). Filters: range, from, to. */
     public function companies(Request $request, ModeManager $modeManager)
     {
         $this->enabled();
         $mode = $modeManager->getActiveMode();
-        $module = AnalyticsQuery::module($request->query('module'));
+        $module = 'activity';
         [$range, $from, $to] = AnalyticsQuery::window($request);
 
         $report = $this->cached($request, 'companies', $mode, fn () => (new ProjectReport($mode))->companies($request->user(), $from, $to, $module, self::COMPANY_LIMIT) + [
@@ -130,7 +130,7 @@ class VoiceController extends Controller
         // Reading several companies at once is worth a trace in the activity log (who, what period).
         if (($report['listed'] ?? 0) > 1) {
             try {
-                app(ActivityLogger::class)->info('SyncCare Agent company-wise report viewed ('.$report['label'].', '.$module.', '.$report['listed'].' companies)', 'agent', ['user_id' => $request->user()?->id]);
+                app(ActivityLogger::class)->info('Crud Manager Agent company-wise report viewed ('.$report['label'].', '.$report['listed'].' companies)', 'agent', ['user_id' => $request->user()?->id]);
             } catch (\Throwable) {
                 // a log failure must never break the report
             }
@@ -140,7 +140,7 @@ class VoiceController extends Controller
     }
 
     /**
-     * Sync / failure summary of ONE menu (the agent reads it when a menu is opened or asked about).
+     * Activity / error summary of ONE menu (the agent reads it when a menu is opened or asked about).
      * Needs read access to that very menu (role + company menus), whatever the route group allows.
      */
     public function menu(Request $request, ModeManager $modeManager)
@@ -168,7 +168,7 @@ class VoiceController extends Controller
             $jobs = CronJobs::statusList();
             $active = array_values(array_filter($jobs, fn ($j) => $j['active']));
             $off = array_values(array_filter($jobs, fn ($j) => ! $j['active']));
-            $hidden = []; // no jobs are hidden any more (the ERPLY / Shopify jobs were removed)
+            $hidden = CronJobs::hiddenList();
             $cut = fn (array $rows) => array_slice($rows, 0, self::LIST_LIMIT);
 
             return [
@@ -183,60 +183,6 @@ class VoiceController extends Controller
         }));
     }
 
-    /**
-     * Push and pull conditions (Settings → Push conditions) for the entities the company can use.
-     * Filters: kind=push|pull|all, source=shopify|erply|all (the other system involved).
-     */
-    public function conditions(Request $request, ModeManager $modeManager)
-    {
-        $this->enabled();
-        $mode = $modeManager->getActiveMode();
-        $kind = in_array($request->query('kind'), ['push', 'pull'], true) ? $request->query('kind') : 'all';
-        $source = in_array($request->query('source'), ['shopify', 'erply'], true) ? $request->query('source') : 'all';
-
-        return response()->json($this->cached($request, 'conditions', $mode, function () use ($mode, $kind, $source) {
-            $filterClass = '\\Modules\\ShopifyIntegration\\Services\\PushFilter';
-            $ctrl = '\\Modules\\ShopifyIntegration\\Http\\Controllers\\PushConditionController';
-            if (! class_exists($filterClass) || ! \Modules\Core\Tenancy\TenantManager::schema()->hasTable('push_conditions')) {
-                return ['mode' => $mode, 'available' => false, 'entities' => [], 'with_conditions' => 0, 'without_conditions' => 0];
-            }
-
-            $out = [];
-            foreach ($filterClass::allowedEntities() as $e) {
-                $f = $filterClass::flow($e);
-                if (($kind !== 'all' && $f['kind'] !== $kind) || ($source !== 'all' && $f['source'] !== $source)) {
-                    continue;
-                }
-                $p = $ctrl::payload($e);
-                $rules = array_values(array_filter($p['conditions'], fn ($c) => $c['is_active']));
-                $count = null;
-                if ($rules) {
-                    try {
-                        $count = $filterClass::previewCount($e, $rules, $p['logic']);
-                    } catch (\Throwable) {
-                        $count = null;
-                    }
-                }
-                $out[] = [
-                    'entity' => $e, 'name' => $f['name'], 'flow' => $f['flow'], 'kind' => $f['kind'],
-                    'logic' => $p['logic'],
-                    'active_count' => count($rules), 'total_count' => count($p['conditions']),
-                    'rules' => array_map(fn ($c) => [
-                        'field' => $c['field'].($c['json_key'] ? '.'.$c['json_key'] : ''),
-                        'operator' => $c['operator'],
-                        // Values are free text typed by a super admin: a few, shortened.
-                        'values' => array_map(fn ($v) => mb_substr((string) $v, 0, 40), array_slice((array) ($c['value'] ?? []), 0, 3)),
-                        'more' => max(0, count((array) ($c['value'] ?? [])) - 3),
-                    ], $rules),
-                    'matching' => $count[0] ?? null, 'rows' => $count[1] ?? null,
-                ];
-            }
-            $with = count(array_filter($out, fn ($r) => $r['active_count'] > 0));
-
-            return ['mode' => $mode, 'available' => true, 'kind' => $kind, 'source' => $source, 'entities' => $out, 'with_conditions' => $with, 'without_conditions' => count($out) - $with];
-        }));
-    }
-
     /** Security scan summary (last scan, protections on). Super admin only, like the Security page. */
     public function security(Request $request, ModeManager $modeManager)
     {
@@ -244,7 +190,7 @@ class VoiceController extends Controller
         abort_unless($request->user()?->isSuperAdmin(), 403);
         $mode = $modeManager->getActiveMode();
 
-        return response()->json($this->cached($request, 'security', $mode, fn () => (new AdminReport())->security() + ['mode' => $mode]));
+        return response()->json($this->cached($request, 'security', $mode, fn () => (new AdminReport)->security() + ['mode' => $mode]));
     }
 
     /** Database changes made from the UI in a period (default last 24 hours). Super admin only. Filters: range, from, to. */
@@ -257,7 +203,7 @@ class VoiceController extends Controller
         return response()->json($this->cached($request, 'database', $mode, function () use ($request, $mode) {
             [$range, $from, $to] = AnalyticsQuery::window($request, '24h');
 
-            return (new AdminReport())->database($from, $to, AnalyticsQuery::label($range, $from, $to)) + ['mode' => $mode];
+            return (new AdminReport)->database($from, $to, AnalyticsQuery::label($range, $from, $to)) + ['mode' => $mode];
         }));
     }
 
@@ -268,7 +214,7 @@ class VoiceController extends Controller
         abort_unless($request->user()?->isSuperAdmin(), 403);
         $mode = $modeManager->getActiveMode();
 
-        return response()->json($this->cached($request, 'protection', $mode, fn () => (new AdminReport())->protection() + ['mode' => $mode]));
+        return response()->json($this->cached($request, 'protection', $mode, fn () => (new AdminReport)->protection() + ['mode' => $mode]));
     }
 
     /** Unauthorized actions, sign-in attacks and file / server findings in a period (default last 7 days). Super admin only. */
@@ -281,7 +227,7 @@ class VoiceController extends Controller
         return response()->json($this->cached($request, 'attacks', $mode, function () use ($request, $mode) {
             [$range, $from, $to] = AnalyticsQuery::window($request, '7d');
 
-            return (new AdminReport())->attacks($from, $to, AnalyticsQuery::label($range, $from, $to)) + ['mode' => $mode];
+            return (new AdminReport)->attacks($from, $to, AnalyticsQuery::label($range, $from, $to)) + ['mode' => $mode];
         }));
     }
 
@@ -292,7 +238,7 @@ class VoiceController extends Controller
         abort_unless($request->user()?->isSuperAdmin(), 403);
         $mode = $modeManager->getActiveMode();
 
-        return response()->json($this->cached($request, 'monitor', $mode, fn () => (new AdminReport())->monitor() + ['mode' => $mode]));
+        return response()->json($this->cached($request, 'monitor', $mode, fn () => (new AdminReport)->monitor() + ['mode' => $mode]));
     }
 
     /** How a setting or main process works (steps, where to change it) plus its current state. Filter: topic. */
@@ -306,7 +252,7 @@ class VoiceController extends Controller
         // The cache key is the resolved topic (not the free text), so different phrasings share one entry.
         $request->query->replace(['topic' => $topic]);
 
-        return response()->json($this->cached($request, 'guide', $mode, fn () => (new AgentGuide())->build($topic) + ['mode' => $mode]));
+        return response()->json($this->cached($request, 'guide', $mode, fn () => (new AgentGuide)->build($topic) + ['mode' => $mode]));
     }
 
     /** Analytics summary for the agent to speak: same numbers as the Analytics Report page. */
@@ -316,11 +262,11 @@ class VoiceController extends Controller
         $mode = $modeManager->getActiveMode();
 
         return response()->json($this->cached($request, 'analytics', $mode, function () use ($request, $mode) {
-            $q = new AnalyticsQuery($mode);
-            $module = AnalyticsQuery::module($request->query('module'));
+            $q = new AnalyticsQuery;
+            $module = 'activity';
             [$range, $from, $to] = AnalyticsQuery::window($request);
             [$prevFrom, $prevTo] = AnalyticsQuery::previousFor($range, $from, $to);
-            $trend = $q->trend($module, $from, $to);
+            $trend = $q->trend($from, $to);
 
             return [
                 'mode' => $mode,
@@ -328,11 +274,10 @@ class VoiceController extends Controller
                 'range' => $range,
                 'label' => AnalyticsQuery::label($range, $from, $to),
                 'filter' => AnalyticsQuery::filter($module, $range, $from, $to),
-                'now' => $q->summary($module, $from, $to),
-                'previous' => $q->summary($module, $prevFrom, $prevTo),
-                'modules' => $module === 'all' ? $q->perModule($from, $to) : null,
+                'now' => $q->summary($from, $to),
+                'previous' => $q->summary($prevFrom, $prevTo),
                 'busiest' => $trend['busiest'],
-                'topError' => $q->topErrors($module, $from, $to, 1, true)[0] ?? null,
+                'topError' => $q->topErrors($from, $to, 1, true)[0] ?? null,
             ];
         }));
     }

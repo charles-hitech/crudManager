@@ -8,7 +8,7 @@ const props = defineProps({
 });
 const emit = defineEmits(['update:modelValue']);
 
-const ICONS_URL = 'https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.json';
+const ICONS_URL = '/assets/vendor/ui/icons.json';
 let cache = null; // shared across instances
 
 const root = ref(null);

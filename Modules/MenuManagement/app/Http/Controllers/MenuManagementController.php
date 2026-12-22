@@ -8,7 +8,11 @@ use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
 use Inertia\Inertia;
+use Modules\Core\Services\ActivityLogger;
 use Modules\MenuManagement\Models\MenuItem;
+use Modules\MenuManagement\Support\MenuOrder;
+use Modules\Settings\Models\CrudWidget;
+use Modules\Settings\Services\SchemaInspector;
 use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 
 /**
@@ -130,14 +134,14 @@ class MenuManagementController extends Controller
     /** What deleting a custom item takes with it: a Data Studio screen names its table and row count. */
     private function impact(string $menuKey): ?array
     {
-        if (! class_exists(\Modules\Settings\Models\CrudWidget::class)) {
+        if (! class_exists(CrudWidget::class)) {
             return null;
         }
-        $w = \Modules\Settings\Models\CrudWidget::where('menu_key', $menuKey)->first();
+        $w = CrudWidget::where('menu_key', $menuKey)->first();
         if (! $w) {
             return null;
         }
-        $rows = \Modules\Settings\Services\SchemaInspector::tableRows(true);
+        $rows = SchemaInspector::tableRows(true);
 
         return ['table' => $w->table_name, 'rows' => $rows[$w->table_name] ?? 0];
     }
@@ -153,17 +157,17 @@ class MenuManagementController extends Controller
 
         DB::transaction(function () use ($item) {
             // A Data Studio screen goes together with its menu item.
-            if (class_exists(\Modules\Settings\Models\CrudWidget::class)) {
-                \Modules\Settings\Models\CrudWidget::where('menu_key', $item->menu_key)->delete();
+            if (class_exists(CrudWidget::class)) {
+                CrudWidget::where('menu_key', $item->menu_key)->delete();
             }
             // Role grants and company assignments go with it (explicit, so it never depends on the FK cascade).
             DB::table('menu_role_permissions')->where('menu_key', $item->menu_key)->delete();
             DB::table('company_menus')->where('menu_key', $item->menu_key)->delete();
             $item->forceDelete();
         });
-        \Modules\MenuManagement\Support\MenuOrder::normalize();
+        MenuOrder::normalize();
 
-        app(\Modules\Core\Services\ActivityLogger::class)->log('warning', "Custom menu item deleted: {$item->label} ({$item->menu_key})", 'menu', ['event' => 'menu_deleted', 'user' => $request->user()?->username, 'ip' => $request->ip()], $request->user()?->id !== null ? (string) $request->user()->id : null);
+        app(ActivityLogger::class)->log('warning', "Custom menu item deleted: {$item->label} ({$item->menu_key})", 'menu', ['event' => 'menu_deleted', 'user' => $request->user()?->username, 'ip' => $request->ip()], $request->user()?->id !== null ? (string) $request->user()->id : null);
 
         return redirect('/menu-manager')->with('flash_message', "\"{$item->label}\" deleted.")->with('flash_type', 'success');
     }

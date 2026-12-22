@@ -131,6 +131,7 @@ final class TableOperations
 
     /**
      * ALTER TABLE with the given options (only the keys present are changed).
+     *
      * @param  array{comment?:?string, engine?:?string, collation?:?string, convert_columns?:bool, auto_increment?:?int, row_format?:?string}  $o
      * @return array{sql:string}
      */
@@ -193,6 +194,7 @@ final class TableOperations
 
     /**
      * Copy a table. Modes: structure | structure_data | data (into an existing table with the same columns).
+     *
      * @return array{sql:string, target:string, rows:int}
      */
     public static function copy(string $from, string $to, string $mode, bool $dropTarget = false, bool $autoIncrement = false, bool $constraints = true): array
@@ -319,6 +321,7 @@ final class TableOperations
 
     /**
      * Columns of a table like phpMyAdmin's Structure tab, with key flags and how each default is set.
+     *
      * @return array{table:string, protected:bool, columns:list<array<string,mixed>>, types:list<string>, collations:list<string>}
      */
     public static function structure(string $table): array
@@ -401,6 +404,7 @@ final class TableOperations
 
     /**
      * ALTER TABLE ... CHANGE: rename and / or redefine one column.
+     *
      * @param  array{name?:string, type?:string, unsigned?:bool, collation?:?string, nullable?:bool, default_kind?:string, default?:?string, comment?:?string}  $d
      * @return array{sql:string, column:string}
      */
@@ -441,7 +445,7 @@ final class TableOperations
                 throw new SchemaChangeException('type', 'The length / values of the type are not valid.');
             }
         } elseif (in_array($base, ['enum', 'set', 'varchar', 'varbinary'], true)) {
-            throw new SchemaChangeException('type', "\"$base\" needs a length" . (in_array($base, ['enum', 'set'], true) ? ' / values.' : '.'));
+            throw new SchemaChangeException('type', "\"$base\" needs a length".(in_array($base, ['enum', 'set'], true) ? ' / values.' : '.'));
         }
         $unsigned = (! empty($d['unsigned']) || ! empty($m[3])) && in_array($base, self::NUMERIC, true);
         $def = $base.($args !== '' ? "($args)" : '').($unsigned ? ' UNSIGNED' : '');

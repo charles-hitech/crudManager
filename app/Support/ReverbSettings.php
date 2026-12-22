@@ -21,6 +21,7 @@ final class ReverbSettings
         'reverb_app_id', 'reverb_app_key', 'reverb_app_secret',
         'reverb_host', 'reverb_port', 'reverb_scheme',
         'reverb_public_host', 'reverb_public_port', 'reverb_public_scheme',
+        'reverb_auto_start',
     ];
 
     private const CACHE_KEY = 'reverb.settings';
@@ -98,6 +99,12 @@ final class ReverbSettings
         ];
     }
 
+    /** Start the socket server again when it stops (Settings > Live updates). On unless saved as '0'. */
+    public static function autoStart(): bool
+    {
+        return (self::stored()['reverb_auto_start'] ?? '1') !== '0';
+    }
+
     /** Values for the settings form (secret is never sent back). */
     public static function form(): array
     {
@@ -113,6 +120,7 @@ final class ReverbSettings
             'public_host' => $s['reverb_public_host'] ?? '',
             'public_port' => $s['reverb_public_port'] ?? '443',
             'public_scheme' => $s['reverb_public_scheme'] ?? 'https',
+            'auto_start' => self::autoStart(),
             'source' => ! empty($s['reverb_app_key']) ? 'database' : (filled(env('REVERB_APP_KEY')) ? 'env' : 'none'),
         ];
     }
@@ -129,6 +137,7 @@ final class ReverbSettings
             'reverb_public_host' => trim((string) ($in['public_host'] ?? '')),
             'reverb_public_port' => (string) ($in['public_port'] ?? ''),
             'reverb_public_scheme' => (string) ($in['public_scheme'] ?? 'https'),
+            'reverb_auto_start' => array_key_exists('auto_start', $in) ? (filter_var($in['auto_start'], FILTER_VALIDATE_BOOLEAN) ? '1' : '0') : (self::autoStart() ? '1' : '0'),
         ];
         if (filled($in['app_secret'] ?? null)) {
             $values['reverb_app_secret'] = SecretCrypt::encrypt((string) $in['app_secret']);

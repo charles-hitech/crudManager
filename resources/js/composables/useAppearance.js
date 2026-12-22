@@ -1,6 +1,6 @@
 import { ref } from 'vue';
 
-const LAYOUT_KEY = 'erply-layout';
+const LAYOUT_KEY = 'crud-layout';
 
 export const LAYOUTS = [
     { key: 'left', label: 'Left' },

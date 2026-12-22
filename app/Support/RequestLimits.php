@@ -16,9 +16,9 @@ class RequestLimits
 
     /** limiter name => [setting key, default, label, used by] */
     public const GROUPS = [
-        'app-login' => ['rl_login', 20, 'Login and 2FA', 'Two-factor check and login accent'],
-        'app-sensitive' => ['rl_sensitive', 10, 'Sensitive actions', 'Run migrations, company database and maintenance, mode switch, master PIN and password changes'],
-        'app-monitor' => ['rl_monitor', 120, 'System monitor polling', 'Live server data, processes, migration status'],
+        'app-login' => ['rl_login', 20, 'Login and 2FA', '2FA check and sign-in'],
+        'app-sensitive' => ['rl_sensitive', 10, 'Sensitive actions', 'Migrations, database tools, mode switch, master PIN, password changes'],
+        'app-monitor' => ['rl_monitor', 120, 'System monitor polling', 'Live server data and status'],
         'app-general' => ['rl_general', 60, 'General', 'Voice agent and other light requests'],
     ];
 

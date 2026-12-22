@@ -721,4 +721,11 @@ watch([tool, migOn], ([t, on]) => { if (t === 'schema' && on) { if (!sc.value.op
 .lk-state.on { background: rgba(22, 163, 74, .14); color: #15803d; }
 .tl-lock { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; justify-content: space-between; padding: .6rem .8rem; border-radius: 10px; background: rgba(255,193,7,.12); font-size: .85rem; }
 .tl-intro { margin-top: 1rem; font-size: .82rem; color: var(--text-muted, #6c757d); }
+@media (max-width: 767.98px) {
+    /* Tool tabs: one swipeable row (no ragged wrapping); the activity eye button stays pinned on the right. */
+    .pt-bar { flex-wrap: nowrap; gap: 0 16px; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+    .pt-bar::-webkit-scrollbar { display: none; }
+    .pt { white-space: nowrap; padding: .6rem .1rem; font-size: .86rem; }
+    .pt-act { position: sticky; right: 0; margin-left: auto; background: var(--card-bg); box-shadow: -8px 0 8px -4px var(--card-bg); }
+}
 </style>

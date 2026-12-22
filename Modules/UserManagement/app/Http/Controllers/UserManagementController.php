@@ -7,6 +7,8 @@ use App\Models\Role;
 use App\Models\User;
 use App\Support\Avatar;
 use App\Support\IpWhitelist;
+use App\Support\OpsAlerts;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Auth;
@@ -17,6 +19,7 @@ use Inertia\Inertia;
 use Modules\Company\Models\Company;
 use Modules\Company\Services\CurrentCompany;
 use Modules\Core\Services\ActivityLogger;
+use Modules\Settings\Models\AppSetting;
 
 /**
  * User CRUD. Access is controlled by the dynamic "users" menu permission
@@ -74,6 +77,7 @@ class UserManagementController extends Controller
                 'role_is_super' => (bool) $u->roleModel?->is_super,
                 'is_active' => (bool) $u->is_active,
                 'last_login_at' => $u->last_login_at ? $u->last_login_at->format('d M Y h:i A') : null,
+                'last_login_ts' => $u->last_login_at?->timestamp,
                 'created_at' => $u->created_at ? $u->created_at->format('d M Y h:i A') : null,
                 'created_by_name' => $u->createdBy?->name,
                 // Only shown when it differs from creation (never edited = no "updated" line).
@@ -94,7 +98,7 @@ class UserManagementController extends Controller
     private function applyMasterPinPermission(Request $request, User $user): void
     {
         $me = Auth::user();
-        if (! $me->isSuperAdmin() || ! $request->exists('can_use_master_pin') || $user->id === $me->id || ! \Modules\Settings\Models\AppSetting::ruleOn('allow_master_pin')) {
+        if (! $me->isSuperAdmin() || ! $request->exists('can_use_master_pin') || $user->id === $me->id || ! AppSetting::ruleOn('allow_master_pin')) {
             return;
         }
         $allow = $request->boolean('can_use_master_pin');
@@ -105,7 +109,7 @@ class UserManagementController extends Controller
         if (! $allow && $user->master_password !== null) {
             $user->forceFill(['master_password' => null]);
         }
-        app(\Modules\Core\Services\ActivityLogger::class)->info('Master password '.($allow ? 'allowed' : 'turned off (PIN cleared)')." for \"{$user->username}\" by \"{$me->username}\"", 'auth');
+        app(ActivityLogger::class)->info('Master password '.($allow ? 'allowed' : 'turned off (PIN cleared)')." for \"{$user->username}\" by \"{$me->username}\"", 'auth');
     }
 
     /** "Two-factor" select in the user form: super admins only, never on yourself. "off" also wipes the user's 2FA. */
@@ -113,7 +117,7 @@ class UserManagementController extends Controller
     {
         $me = Auth::user();
         $policy = $request->input('two_factor_policy');
-        if (! $me->isSuperAdmin() || ! in_array($policy, User::TWO_FACTOR_POLICIES, true) || $user->id === $me->id || ! \Modules\Settings\Models\AppSetting::ruleOn('allow_two_factor')) {
+        if (! $me->isSuperAdmin() || ! in_array($policy, User::TWO_FACTOR_POLICIES, true) || $user->id === $me->id || ! AppSetting::ruleOn('allow_two_factor')) {
             return;
         }
         if ($policy === ($user->two_factor_policy ?: 'default')) {
@@ -123,18 +127,18 @@ class UserManagementController extends Controller
         if ($policy === 'off' && $user->two_factor_secret !== null) {
             $user->forceFill(['two_factor_secret' => null, 'two_factor_recovery_codes' => null, 'two_factor_confirmed_at' => null]);
         }
-        app(\Modules\Core\Services\ActivityLogger::class)->info("Two-factor policy set to '{$policy}' for \"{$user->username}\" by \"{$me->username}\"", 'auth');
+        app(ActivityLogger::class)->info("Two-factor policy set to '{$policy}' for \"{$user->username}\" by \"{$me->username}\"", 'auth');
     }
 
     /**
      * The sign-in IP whitelist typed in the user form. Only super admins may set it; for anyone else (or when the
      * field is not sent) the list is left alone: ['list' => null]. A typed list that is empty clears it: ['list' => []].
      *
-     * @return array{list: ?list<string>, error: ?\Illuminate\Http\RedirectResponse}
+     * @return array{list: ?list<string>, error: ?RedirectResponse}
      */
     private function ipListFromRequest(Request $request): array
     {
-        if (! Auth::user()->isSuperAdmin() || ! $request->exists('allowed_ips') || ! \Modules\Settings\Models\AppSetting::ruleOn('allow_ip_restriction')) {
+        if (! Auth::user()->isSuperAdmin() || ! $request->exists('allowed_ips') || ! AppSetting::ruleOn('allow_ip_restriction')) {
             return ['list' => null, 'error' => null];
         }
 
@@ -269,7 +273,7 @@ class UserManagementController extends Controller
         $data = $request->validate([
             'name' => ['required', 'string', 'max:150'],
             'username' => ['required', 'string', 'max:50', 'regex:/^[A-Za-z0-9._-]+$/', Rule::unique('users', 'username')],
-            'email' => ['required', 'email', 'max:255', Rule::unique('users', 'email')],
+            'email' => ['nullable', 'email', 'max:255', Rule::unique('users', 'email')],
             'password' => ['required', 'string', 'min:8', 'confirmed'],
             'allowed_ips' => ['nullable', 'string', 'max:5000'],
             'can_use_master_pin' => ['nullable', 'boolean'],
@@ -300,10 +304,10 @@ class UserManagementController extends Controller
 
         $user = new User(Arr::except($data, ['avatar', 'company_ids', 'allowed_ips', 'can_use_master_pin', 'two_factor_policy']) + ['created_by' => Auth::id()]);
         if (Auth::user()->isSuperAdmin()) { // only a super admin may allow the master password
-            if (\Modules\Settings\Models\AppSetting::ruleOn('allow_master_pin')) {
+            if (AppSetting::ruleOn('allow_master_pin')) {
                 $user->can_use_master_pin = $request->boolean('can_use_master_pin');
             }
-            if (\Modules\Settings\Models\AppSetting::ruleOn('allow_two_factor') && in_array($request->input('two_factor_policy'), User::TWO_FACTOR_POLICIES, true)) {
+            if (AppSetting::ruleOn('allow_two_factor') && in_array($request->input('two_factor_policy'), User::TWO_FACTOR_POLICIES, true)) {
                 $user->two_factor_policy = $request->input('two_factor_policy');
             }
         }
@@ -331,7 +335,7 @@ class UserManagementController extends Controller
             $user->companies()->syncWithoutDetaching([$company->id]);
         }
 
-        \App\Support\OpsAlerts::accessChanged("User \"{$user->username}\" created", (string) Auth::user()->username);
+        OpsAlerts::accessChanged("User \"{$user->username}\" created", (string) Auth::user()->username);
         app(ActivityLogger::class)->info("User \"{$user->username}\" created", 'user', ['role' => $user->role, 'by' => Auth::user()->username]);
 
         return redirect('/users')->with('flash_message', 'User created successfully.')->with('flash_type', 'success');
@@ -359,7 +363,7 @@ class UserManagementController extends Controller
         $data = $request->validate([
             'name' => ['required', 'string', 'max:150'],
             'username' => ['required', 'string', 'max:50', 'regex:/^[A-Za-z0-9._-]+$/', Rule::unique('users', 'username')->ignore($existing->id)],
-            'email' => ['required', 'email', 'max:255', Rule::unique('users', 'email')->ignore($existing->id)],
+            'email' => ['nullable', 'email', 'max:255', Rule::unique('users', 'email')->ignore($existing->id)],
             'password' => ['nullable', 'string', 'min:8', 'confirmed'],
             'allowed_ips' => ['nullable', 'string', 'max:5000'],
             'can_use_master_pin' => ['nullable', 'boolean'],
@@ -424,7 +428,7 @@ class UserManagementController extends Controller
             $existing->companies()->sync($devCompanyIds);
         }
 
-        \App\Support\OpsAlerts::accessChanged("User \"{$existing->username}\" updated", (string) Auth::user()->username);
+        OpsAlerts::accessChanged("User \"{$existing->username}\" updated", (string) Auth::user()->username);
         app(ActivityLogger::class)->info("User \"{$existing->username}\" updated", 'user', ['role' => $existing->role, 'by' => Auth::user()->username]);
 
         return redirect($canManage ? '/users' : '/')->with('flash_message', 'User updated successfully.')->with('flash_type', 'success');
@@ -440,7 +444,7 @@ class UserManagementController extends Controller
 
         $existing->update(['is_active' => ! $existing->is_active]);
 
-        \App\Support\OpsAlerts::accessChanged("User \"{$existing->username}\" ".($existing->is_active ? 'activated' : 'deactivated'), (string) Auth::user()->username);
+        OpsAlerts::accessChanged("User \"{$existing->username}\" ".($existing->is_active ? 'activated' : 'deactivated'), (string) Auth::user()->username);
         app(ActivityLogger::class)->info("User \"{$existing->username}\" ".($existing->is_active ? 'activated' : 'deactivated'), 'user', ['by' => Auth::user()->username]);
 
         return redirect('/users')->with('flash_message', 'User status updated.')->with('flash_type', 'success');
@@ -461,7 +465,7 @@ class UserManagementController extends Controller
         // Soft delete: the avatar file is kept so the user can be restored.
         $existing->delete();
 
-        \App\Support\OpsAlerts::accessChanged("User \"{$existing->username}\" deleted", (string) Auth::user()->username);
+        OpsAlerts::accessChanged("User \"{$existing->username}\" deleted", (string) Auth::user()->username);
         app(ActivityLogger::class)->info("User \"{$existing->username}\" deleted", 'user', ['by' => Auth::user()->username]);
 
         return redirect('/users')->with('flash_message', 'User deleted. They can be restored from "Show deleted".')->with('flash_type', 'success');
@@ -477,7 +481,7 @@ class UserManagementController extends Controller
 
         $existing->restore();
 
-        \App\Support\OpsAlerts::accessChanged("User \"{$existing->username}\" restored", (string) Auth::user()->username);
+        OpsAlerts::accessChanged("User \"{$existing->username}\" restored", (string) Auth::user()->username);
         app(ActivityLogger::class)->info("User \"{$existing->username}\" restored", 'user', ['by' => Auth::user()->username]);
 
         return redirect('/users')->with('flash_message', 'User restored.')->with('flash_type', 'success');

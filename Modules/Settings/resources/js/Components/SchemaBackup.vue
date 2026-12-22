@@ -596,7 +596,7 @@ function startRestore() {
                 </template>
 
                 <template v-else-if="rs.state === 'running'">
-                    <div class="rs-run"><div class="spinner-border spinner-border-sm me-2"></div>{{ rs.progress?.state === 'draining' ? `Waiting for a running sync to finish (${(rs.progress.running || []).join(', ')})…` : (rs.progress?.state === 'backup' || !rs.progress ? 'Making the pre-restore backup…' : 'Restoring…') }}</div>
+                    <div class="rs-run"><div class="spinner-border spinner-border-sm me-2"></div>{{ rs.progress?.state === 'draining' ? `Waiting for a running job to finish (${(rs.progress.running || []).join(', ')})…` : (rs.progress?.state === 'backup' || !rs.progress ? 'Making the pre-restore backup…' : 'Restoring…') }}</div>
                     <div class="progress mt-2" style="height: 10px"><div class="progress-bar" :class="{ 'progress-bar-striped progress-bar-animated': !rsPct }" :style="{ width: (rsPct || 100) + '%' }"></div></div>
                     <div class="small text-muted mt-1">{{ rs.progress?.total ? `${rs.progress.done.toLocaleString()} / ${rs.progress.total.toLocaleString()} statements` : 'Checking the file…' }}. Keep this window open.</div>
                 </template>

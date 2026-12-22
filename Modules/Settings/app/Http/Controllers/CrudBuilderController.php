@@ -3,12 +3,14 @@
 namespace Modules\Settings\Http\Controllers;
 
 use App\Http\Controllers\Controller;
+use App\Support\ColumnCrypt;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
-use Illuminate\Support\Facades\DB;
 use Modules\Core\Services\ActivityLogger;
 use Modules\Core\Support\CompanyDB;
 use Modules\Core\Tenancy\TenantManager;
@@ -18,14 +20,13 @@ use Modules\Settings\Models\CrudWidget;
 use Modules\Settings\Services\CrudConditionEvaluator;
 use Modules\Settings\Services\CrudRuntime;
 use Modules\Settings\Services\CrudSchemaMapper;
-use Modules\Settings\Services\DataStudioSyncGate;
 use Modules\Settings\Services\DataScreenMenu;
 use Modules\Settings\Services\SchemaAudit;
 use Modules\Settings\Services\SchemaChangeException;
 use Modules\Settings\Services\SchemaInspector;
 
 /**
- * Settings -> CRUD Builder: pick an existing table, shape its CRUD screen (field types, status, conditions, sync)
+ * Settings -> CRUD Builder: pick an existing table, shape its CRUD screen (field types, status, conditions)
  * and save it as a widget. System super admin only; only tables on SchemaInspector::allowedTables().
  */
 class CrudBuilderController extends Controller
@@ -70,7 +71,6 @@ class CrudBuilderController extends Controller
         }
         $readOnly = ! in_array($table, SchemaInspector::allowedTables(), true);
         $config = CrudSchemaMapper::defaultConfig($table, $schema['columns'], $schema['indexes'], CrudSchemaMapper::guessRefs($table, $schema));
-        $gate = DataStudioSyncGate::for($table, $schema['columns']);
         $widget = $request->filled('widget') ? CrudWidget::find($request->integer('widget')) : null;
         $pk = CrudSchemaMapper::primaryKey($schema['indexes'], $schema['columns']);
         if ($widget && $widget->table_name === $table) {
@@ -78,8 +78,8 @@ class CrudBuilderController extends Controller
         }
 
         return response()->json([
-            'config' => $readOnly ? $this->lockReadOnly($config) : $config, 'primary_key' => $pk, 'indexed' => collect($schema['indexes'])->map(fn ($i) => $i['columns'][0] ?? null)->filter()->unique()->values()->all(), 'table_rows' => (int) $schema['rows'], 'sync_gate' => $gate, 'read_only' => $readOnly,
-            'encrypted' => \App\Support\ColumnCrypt::registry()[$table] ?? [],
+            'config' => $readOnly ? $this->lockReadOnly($config) : $config, 'primary_key' => $pk, 'indexed' => collect($schema['indexes'])->map(fn ($i) => $i['columns'][0] ?? null)->filter()->unique()->values()->all(), 'table_rows' => (int) $schema['rows'], 'read_only' => $readOnly,
+            'encrypted' => ColumnCrypt::registry()[$table] ?? [],
             'encryptable' => collect(array_keys($schema['columns']))->mapWithKeys(fn ($n) => [$n => $readOnly ? 'System table: view only.' : CrudSchemaMapper::encryptReason($table, $n, $schema)])->all(),
             'protection_on' => AppSetting::dataProtectionEnabled(),
             'widget' => $widget ? ['id' => $widget->id, 'slug' => $widget->slug, 'title' => $widget->title, 'is_active' => $widget->is_active, 'per_page' => $widget->per_page] : null,
@@ -99,7 +99,7 @@ class CrudBuilderController extends Controller
         abort_unless(CrudWidget::query()->where('table_name', $d['table'])->exists(), 422, 'Save the screen first.');
         abort_unless(in_array($d['table'], SchemaInspector::allowedTables(), true), 422, 'System table: view only.');
         $on = (bool) $d['on'];
-        $registry = \App\Support\ColumnCrypt::registry();
+        $registry = ColumnCrypt::registry();
         if ($on) {
             try {
                 $schema = SchemaInspector::table($d['table'], true);
@@ -163,7 +163,7 @@ class CrudBuilderController extends Controller
         } catch (SchemaChangeException $e) {
             return response()->json(['message' => $e->getMessage()], 422);
         }
-        $names = array_values(array_filter(array_keys($schema['columns']), fn ($c) => ! CrudSchemaMapper::isSecretColumn($c) && ! \App\Support\ColumnCrypt::isEncrypted($table, $c)));
+        $names = array_values(array_filter(array_keys($schema['columns']), fn ($c) => ! CrudSchemaMapper::isSecretColumn($c) && ! ColumnCrypt::isEncrypted($table, $c)));
         $rules = CrudSchemaMapper::sanitizeRules((array) $request->input('rules', []), $names, 'rules');
         abort_unless($rules, 422, 'Add at least one line.');
         $cond = ['scope' => 'list_filter', 'target' => '', 'logic' => $request->input('logic') === 'OR' ? 'OR' : 'AND', 'rules' => $rules];
@@ -249,7 +249,7 @@ class CrudBuilderController extends Controller
             if ($v === '') {
                 continue;
             }
-            $val = \Illuminate\Support\Facades\Validator::make([$k => $v], [$k => $this->{$k.'Rules'}($w)]);
+            $val = Validator::make([$k => $v], [$k => $this->{$k.'Rules'}($w)]);
             $out[$k] = $val->fails() ? ['ok' => false, 'message' => $val->errors()->first($k)] : ['ok' => true];
         }
 
@@ -280,7 +280,6 @@ class CrudBuilderController extends Controller
         if (! in_array($table, SchemaInspector::allowedTables(), true)) {
             $config = $this->lockReadOnly($config);
         }
-        $this->guardSync($table, $schema['columns'], $config, $w);
         $isNew = ! $w->exists;
         $previousMenu = $isNew ? null : ($w->config['menu'] ?? ['icon' => 'table', 'section' => DataScreenMenu::SECTION, 'position' => 'last']);
 
@@ -308,7 +307,7 @@ class CrudBuilderController extends Controller
         return array_values(array_unique(array_merge([DataScreenMenu::SECTION], $names)));
     }
 
-    /** Add / edit / delete, bulk status and sync all off. */
+    /** Add / edit / delete and bulk status all off. */
     private function lockReadOnly(array $config): array
     {
         $config['actions'] = ['create' => false, 'edit' => false, 'delete' => false];
@@ -317,26 +316,8 @@ class CrudBuilderController extends Controller
         if (! empty($config['status'])) {
             $config['status']['bulk_change'] = false;
         }
-        foreach (['erply_pull', 'shopify_push'] as $k) {
-            $config['sync'][$k]['enabled'] = false;
-        }
 
         return $config;
-    }
-
-    /**
-     * A sync switch may only be turned ON while Settings allow it (Erply / Shopify configured, entity switch on).
-     * A switch that was already saved on is left alone, so a screen is never broken by a Settings change.
-     */
-    private function guardSync(string $table, array $columns, array $config, CrudWidget $w): void
-    {
-        $gate = DataStudioSyncGate::for($table, $columns);
-        foreach (['erply_pull' => 'pull', 'shopify_push' => 'push'] as $key => $cap) {
-            $wasOn = (bool) ($w->config['sync'][$key]['enabled'] ?? false);
-            if (($config['sync'][$key]['enabled'] ?? false) && ! $wasOn && ! $gate[$cap]['available']) {
-                throw ValidationException::withMessages(["config.sync.$key" => $gate[$cap]['reason'] ?: 'This table cannot sync.']);
-            }
-        }
     }
 
     /** @return list<array<string,mixed>> */
@@ -346,19 +327,10 @@ class CrudBuilderController extends Controller
 
         return CrudWidget::query()->orderBy('title')->get()
             ->map(function ($w) use ($rows) {
-                // Effective sync (saved switch AND Settings allow it); a table that no longer exists just shows no sync.
-                try {
-                    $sync = (new CrudRuntime($w))->sync();
-                } catch (\Throwable) {
-                    $sync = ['erply_pull' => ['enabled' => false, 'paused' => null], 'shopify_push' => ['enabled' => false, 'paused' => null]];
-                }
-
                 return [
                     'id' => $w->id, 'slug' => $w->slug, 'title' => $w->title, 'table_name' => $w->table_name, 'is_active' => $w->is_active,
                     'rows' => $rows[$w->table_name] ?? 0,
                     'columns' => count($w->config['columns'] ?? []),
-                    'push' => $sync['shopify_push']['enabled'], 'push_paused' => $sync['shopify_push']['paused'],
-                    'pull' => $sync['erply_pull']['enabled'], 'pull_paused' => $sync['erply_pull']['paused'],
                     'status' => (bool) ($w->config['status'] ?? false),
                 ];
             })->all();
@@ -385,11 +357,6 @@ class CrudBuilderController extends Controller
         foreach (['actions', 'status', 'conditions', 'conditions_enabled', 'form', 'view', 'bulk_delete', 'menu', 'counts', 'analytics', 'live', 'toggles'] as $k) {
             if (array_key_exists($k, $saved)) {
                 $default[$k] = $saved[$k];
-            }
-        }
-        foreach (['erply_pull', 'shopify_push'] as $k) {
-            if (isset($saved['sync'][$k]['enabled'])) {
-                $default['sync'][$k]['enabled'] = (bool) $saved['sync'][$k]['enabled'];
             }
         }
 

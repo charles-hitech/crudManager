@@ -1,18 +1,18 @@
 # Multi-Tenancy Guide: Database-per-Company
 
-Audience: project developers (Laravel 11, modules under Modules/).
+Audience: project developers (Laravel 11 + nwidart modules).
 
 > **Status: hidden.** The Settings toggle, company database screens, `/companies/database` route and `tenant:*` commands are only available when `TENANCY_VISIBLE=true` is set in `.env` (see `config/tenancy.php`). While hidden, the `multitenancy_enabled` setting must stay off and everything uses the central database. This guide is internal and not linked from the README.
 
 ## 1. Goal
-Today one database (`erply_to_shopify`) holds every company's data, separated by a `company_id` column and `CompanyScope`. The goal is **one database per company**: when a request arrives, identify the company and switch the DB connection to that company's database.
+Today one database (`crud_manager`) holds every company's data, separated by a `company_id` column and `CompanyScope`. The goal is **one database per company**: when a request arrives, identify the company and switch the DB connection to that company's database.
 
 ## 2. Design
 
 | Layer | Contents |
 |---|---|
 | **central** DB (default connection) | users, roles, companies, company_user, menu_items, menu_role_permissions, company_menus, modes, app_settings, sessions, cache, jobs |
-| **tenant** DB (one per company) | settings, sync_log, sync_state, api_payloads, activity_log, `*_mappings`, `erply_*`, `shopify_*`, warehouses, product_stocks, product_recipe_components |
+| **tenant** DB (one per company) | settings, sync_log, sync_state, api_payloads, activity_log, `*_mappings` |
 
 ### Why users, roles and permissions stay in the central database
 - One user can belong to many companies and switch between them (`company_user`, `users.current_company_id`). That only works with one central user table.
@@ -56,7 +56,7 @@ All paths end in `Modules\Core\Tenancy\TenantManager::connectById()`.
   - `tenant:activate {company} [--off] [--force]`: start / stop using the company's own database.
 - **Activation guard**: `tenant:activate` and the "Start using it" button refuse while the company still has rows in the shared database (they would vanish from the app). Move the data first (Phase C).
 - **Companies page** (system super admin): Create database, Test connection, Run migrations, Start using it / Back to shared database; status badge Not created / Created, not in use / Ready (in use).
-- **Raw queries**: tenant tables were already read and written through `CompanyDB` / models, so they follow the connection automatically. The remaining spots were fixed to use the active connection: transactions (Settings, Shopify settings, Mode reset) via `TenantManager::connection()->transaction()`, `Schema::hasTable` checks via `TenantManager::schema()`, and `Company::activeChildren()`.
+- **Raw queries**: tenant tables were already read and written through `CompanyDB` / models, so they follow the connection automatically. The remaining spots were fixed to use the active connection: transactions (Settings, Mode reset) via `TenantManager::connection()->transaction()`, `Schema::hasTable` checks via `TenantManager::schema()`, and `Company::activeChildren()`.
 - **Scheduler** (`routes/console.php`) is unchanged: every event already runs inside `CurrentCompany::runAs()`, which now switches the connection. Companies that are not active simply keep using the shared database, so no company stops syncing.
 - Sessions, cache, jobs and every central table stay on the default connection. No cross-database joins exist on tenant tables.
 

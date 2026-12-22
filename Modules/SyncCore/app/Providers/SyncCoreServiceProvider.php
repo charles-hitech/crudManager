@@ -8,7 +8,6 @@ use RecursiveIteratorIterator;
 
 class SyncCoreServiceProvider extends ServiceProvider
 {
-
     protected string $name = 'SyncCore';
 
     protected string $nameLower = 'synccore';
@@ -38,10 +37,7 @@ class SyncCoreServiceProvider extends ServiceProvider
     /**
      * Register commands in the format of Command::class
      */
-    protected function registerCommands(): void
-    {
-        // The ERPLY pull commands (sync:*-pull) were removed together with the ERPLY module.
-    }
+    protected function registerCommands(): void {}
 
     /**
      * Register command Schedules.

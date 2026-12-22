@@ -2,64 +2,96 @@
 
 namespace App\Support;
 
-use Illuminate\Support\Facades\DB;
+use App\Models\LoginSecurityEvent;
+use App\Models\User;
+use Illuminate\Http\Request;
 
-/** History behind the Login Security page: one row per wrong attempt / lock / block / unblock. Never throws. */
+/**
+ * Login Security menu: one row for every unauthorized sign-in, lock, block and unblock, with the browser details of the
+ * request. Never stores a password; a typed username is only kept when it belongs to a real user or passes
+ * LoginAlerts::maskTyped(). Never throws. Rows older than RETAIN_DAYS are removed now and then.
+ */
 final class LoginSecurityLog
 {
-    public const KEEP_DAYS = 90;
+    public const RETAIN_DAYS = 90;
+
+    /** event => [label, tone] */
+    public const EVENTS = [
+        'wrong_password' => ['Wrong password', 'warning'],
+        'unknown_user' => ['Unknown user', 'warning'],
+        'wrong_2fa' => ['Wrong 2FA code', 'warning'],
+        'ip_not_allowed' => ['IP not allowed', 'warning'],
+        'locked' => ['Locked', 'danger'],
+        'auto_blocked' => ['Auto-blocked', 'danger'],
+        'manual_blocked' => ['Blocked by admin', 'danger'],
+        'unblocked' => ['Unblocked', 'success'],
+        'trusted_added' => ['Trusted IP added', 'success'],
+        'trusted_removed' => ['Trusted IP removed', 'secondary'],
+    ];
+
+    /** Failed attempts (not lock / block / unblock rows). */
+    public const ATTEMPTS = ['wrong_password', 'unknown_user', 'wrong_2fa', 'ip_not_allowed'];
 
     /** @return array{browser: string, os: string, device: string} */
-    public static function parseAgent(?string $ua): array
+    public static function describe(string $ua): array
     {
-        $ua = (string) $ua;
-        $browser = match (true) {
-            (bool) preg_match('~Edg(e|A|iOS)?/~', $ua) => 'Edge',
-            (bool) preg_match('~OPR/|Opera~', $ua) => 'Opera',
-            (bool) preg_match('~Firefox/|FxiOS/~', $ua) => 'Firefox',
-            (bool) preg_match('~Chrome/|CriOS/~', $ua) => 'Chrome',
-            (bool) preg_match('~Safari/~', $ua) => 'Safari',
-            $ua === '' => 'Unknown',
-            default => 'Other',
-        };
-        $os = match (true) {
-            (bool) preg_match('~Windows~', $ua) => 'Windows',
-            (bool) preg_match('~Android~', $ua) => 'Android',
-            (bool) preg_match('~iPhone|iPad|iPod~', $ua) => 'iOS',
-            (bool) preg_match('~Mac OS X|Macintosh~', $ua) => 'macOS',
-            (bool) preg_match('~Linux|X11~', $ua) => 'Linux',
-            default => 'Unknown',
-        };
-
-        return ['browser' => $browser, 'os' => $os, 'device' => preg_match('~Mobile|Android|iPhone|iPad|iPod~', $ua) ? 'mobile' : 'desktop'];
-    }
-
-    /** @param array{step?: ?string, typed?: ?string, user_id?: ?int, attempt_no?: ?int, lock_seconds?: ?int, by?: string, ua?: ?string} $d */
-    public static function record(string $kind, string $ip, array $d = []): void
-    {
-        try {
-            $ua = $d['ua'] ?? (app()->runningInConsole() ? null : request()->userAgent());
-            $p = self::parseAgent($ua);
-            DB::table('login_security_events')->insert([
-                'ip' => $ip, 'kind' => $kind, 'step' => $d['step'] ?? null,
-                'username_tried' => isset($d['typed']) ? mb_substr((string) $d['typed'], 0, 80) : null,
-                'user_id' => $d['user_id'] ?? null, 'user_agent' => $ua ? mb_substr($ua, 0, 255) : null,
-                'browser' => $p['browser'], 'os' => $p['os'], 'device' => $p['device'],
-                'language' => app()->runningInConsole() ? null : (mb_substr((string) request()->header('Accept-Language'), 0, 60) ?: null),
-                'path' => app()->runningInConsole() ? null : '/'.mb_substr(request()->path() === '/' ? '' : request()->path(), 0, 118),
-                'attempt_no' => $d['attempt_no'] ?? null, 'lock_seconds' => $d['lock_seconds'] ?? null,
-                'by' => mb_substr($d['by'] ?? 'system', 0, 80), 'created_at' => now(),
-            ]);
-        } catch (\Throwable) {
+        if ($ua === '') {
+            return ['browser' => 'Unknown', 'os' => 'Unknown', 'device' => 'unknown'];
         }
+        $device = match (true) {
+            (bool) preg_match('~bot|crawl|spider|curl|wget|python|httpclient|postman|java/|go-http|libwww~i', $ua) => 'bot',
+            (bool) preg_match('~iPad|Tablet~i', $ua) => 'tablet',
+            (bool) preg_match('~Mobile|iPhone|Android~i', $ua) => 'mobile',
+            default => 'desktop',
+        };
+        $p = LoginDevices::parts($ua);
+
+        return ['browser' => $device === 'bot' ? 'Script / bot' : $p['browser'], 'os' => $p['os'], 'device' => $device];
     }
 
-    public static function prune(): int
+    /** Event for a LoginAlerts::failed() step. */
+    public static function eventFor(string $step, ?User $user): string
+    {
+        return match ($step) {
+            'ip' => 'ip_not_allowed',
+            '2fa' => 'wrong_2fa',
+            default => $user ? 'wrong_password' : 'unknown_user',
+        };
+    }
+
+    /**
+     * @param  array{strikes?: int, lock_seconds?: int, actor?: string, note?: string, request?: Request}  $extra
+     */
+    public static function record(string $event, string $ip, ?User $user = null, ?string $typed = null, array $extra = []): void
     {
         try {
-            return DB::table('login_security_events')->where('created_at', '<', now()->subDays(self::KEEP_DAYS))->delete();
+            $req = $extra['request'] ?? (app()->bound('request') ? request() : null);
+            $ua = $req ? mb_substr((string) $req->userAgent(), 0, 255) : '';
+            $d = self::describe($ua);
+            $name = $user ? $user->username : LoginAlerts::maskTyped($typed);
+
+            LoginSecurityEvent::create([
+                'event' => $event,
+                'ip' => $ip,
+                'user_id' => $user?->id,
+                'username_typed' => $name !== null ? mb_substr($name, 0, 80) : null,
+                'user_agent' => $ua !== '' ? $ua : null,
+                'browser' => $d['browser'],
+                'os' => $d['os'],
+                'device' => $d['device'],
+                'accept_language' => $req ? (mb_substr((string) $req->header('Accept-Language'), 0, 60) ?: null) : null,
+                'path' => $req ? mb_substr('/'.ltrim($req->path(), '/'), 0, 120) : null,
+                'strikes' => $extra['strikes'] ?? null,
+                'lock_seconds' => $extra['lock_seconds'] ?? null,
+                'actor' => isset($extra['actor']) ? mb_substr($extra['actor'], 0, 80) : null,
+                'note' => isset($extra['note']) ? mb_substr($extra['note'], 0, 160) : null,
+                'created_at' => now(),
+            ]);
+
+            if (random_int(1, 50) === 1) {
+                LoginSecurityEvent::where('created_at', '<', now()->subDays(self::RETAIN_DAYS))->delete();
+            }
         } catch (\Throwable) {
-            return 0;
         }
     }
 }

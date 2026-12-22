@@ -2,29 +2,28 @@
 
 namespace Modules\Dashboard\Support;
 
+use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
 use Modules\Core\Support\CompanyDB;
-use Carbon\Carbon;
 
 /**
- * Sync / failure summary for one menu, for the SyncCare Agent ("open Orders" / "any failures in Payments?").
- * Menus that are not about syncing (Settings, Users, Roles, ...) have no scope here and only return their description.
- * Entity names are the ones sync_log / sync_state really hold (see config/cron_jobs.php).
+ * Activity / error summary for one menu, for the Crud Manager Agent ("open Audit Log" / "any errors today?").
+ * Menus without a scope here (Settings, Users, Roles, ...) only return their description.
  */
 class MenuSummary
 {
     /**
-     * menu_key => ['entities' => sync_log entity types (null = all), 'direction' => direction prefix]. Empty since the ERPLY / Shopify
-     * menus were removed: no menu has a sync scope any more.
+     * menu_key => ['categories' => activity_log categories (null = all)].
      *
-     * @var array<string, array{entities?: list<string>|null, direction?: string, shopify?: string}>
+     * @var array<string, array{categories?: list<string>|null}>
      */
     private const MAP = [
+        'dashboard' => ['categories' => null],
+        'analytics' => ['categories' => null],
+        'logs' => ['categories' => null],
     ];
 
-    public function __construct(private string $mode)
-    {
-    }
+    public function __construct(private string $mode) {}
 
     public static function hasScope(string $key): bool
     {
@@ -42,42 +41,38 @@ class MenuSummary
         $out = [
             'menu' => ['key' => $item->menu_key, 'label' => $item->label, 'section' => $item->section, 'route' => $item->route, 'description' => (string) $item->description],
             'mode' => $this->mode,
-            'filter' => AnalyticsQuery::filter('all', $range, $from, $to),
-            'sync' => null,
-            'shopify' => null,
+            'filter' => AnalyticsQuery::filter('activity', $range, $from, $to),
+            'activity' => null,
         ];
         $scope = self::MAP[$key] ?? null;
         if (! $scope) {
             return $out;
         }
 
-        if (array_key_exists('entities', $scope) || isset($scope['direction'])) {
-            $out['sync'] = $this->sync($scope, $range, $from, $to);
-        }
+        $out['activity'] = $this->activity($scope, $range, $from, $to);
 
         return $out;
     }
 
-    private function sync(array $scope, string $range, Carbon $from, Carbon $to): array
+    private function activity(array $scope, string $range, Carbon $from, Carbon $to): array
     {
-        $q = new AnalyticsQuery($this->mode);
-        $entities = $scope['entities'] ?? null;
-        $direction = $scope['direction'] ?? null;
+        $q = new AnalyticsQuery;
+        $categories = $scope['categories'] ?? null;
         [$pFrom, $pTo] = AnalyticsQuery::previousFor($range, $from, $to);
 
-        $now = $q->scopeEntities($from, $to, $entities, $direction);
-        $last = CompanyDB::table('sync_log')->where('mode', $this->mode);
-        if ($entities) {
-            $last->whereIn('entity_type', $entities);
-        }
-        if ($direction) {
-            $last->where('direction', 'like', $direction.'%');
+        $now = $q->scope($from, $to);
+        $prev = $q->scope($pFrom, $pTo);
+        $last = CompanyDB::table('activity_log');
+        if ($categories) {
+            $now->whereIn('category', $categories);
+            $prev->whereIn('category', $categories);
+            $last->whereIn('category', $categories);
         }
 
         return [
             'now' => AnalyticsQuery::summaryOf($now),
-            'previous' => AnalyticsQuery::summaryOf($q->scopeEntities($pFrom, $pTo, $entities, $direction)),
-            'lastSyncAt' => $last->max('synced_at'),
+            'previous' => AnalyticsQuery::summaryOf($prev),
+            'lastActivityAt' => $last->max('created_at'),
             'topFailures' => AnalyticsQuery::failuresOf($now, 3),
             'recentFailures' => AnalyticsQuery::recentFailuresOf($now, 5),
         ];

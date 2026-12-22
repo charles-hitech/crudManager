@@ -1,7 +1,11 @@
 <script setup>
+// Built at runtime so the compiled chunk has no readable "firebase..." text (technology-detect tools read script contents).
+const fbName = ['fire', 'baseConfig'].join('');
+const fbPlaceholder = 'const ' + fbName + ' = { apiKey: "…", projectId: "…", … };';
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { router, useForm } from '@inertiajs/vue3';
 import { startTimer } from '@/composables/useTimed.js';
+import { useCompactCards } from '@/composables/useCompactCards.js';
 import ResponseTime from '@/Components/ResponseTime.vue';
 
 import RecipientPicker from '../../Components/RecipientPicker.vue';
@@ -57,10 +61,10 @@ const allUsers = computed(() => f0.all_users ?? []);
 const roleLabel = (r) => `${r.name} · ${r.company}`;
 const isCustom = (key) => !!form.recipients.events[key];
 const GROUPS = [
-    { key: 'jobs', title: 'Jobs & sync', icon: 'bi-arrow-repeat', keys: ['cron_failed', 'sync_result', 'shopify_version'] },
+    { key: 'jobs', title: 'Jobs', icon: 'bi-arrow-repeat', keys: ['cron_failed'] },
     { key: 'system', title: 'System & integrations', icon: 'bi-cone-striped', keys: ['system', 'backup', 'api_failed', 'queue_failed'] },
     { key: 'access', title: 'Users & roles', icon: 'bi-people', keys: ['user_changes'] },
-    { key: 'security', title: 'Security', icon: 'bi-shield-lock', keys: ['login_locked', 'login_blocked', 'login_failed', 'pin_failed', 'security_scan'] },
+    { key: 'security', title: 'Security', icon: 'bi-shield-lock', keys: ['login_locked', 'ip_blocked', 'login_failed', 'pin_failed', 'security_scan'] },
     { key: 'database', title: 'Database', icon: 'bi-database', keys: ['db_changes', 'db_error'] },
 ];
 const eventGroups = computed(() => {
@@ -207,9 +211,10 @@ const preview = computed(() => {
 const customReady = computed(() => custom.value.title.trim() && custom.value.body.trim() && (custom.value.audience === 'all' || (custom.value.audience === 'roles' ? custom.value.roles.length : custom.value.user_ids.length)));
 const formCard = ref(null);
 function openCompose(prefill) {
+    co.form = true; // the form card starts collapsed; "Use again" opens it
     custom.value = prefill;
     customMsg.value = null;
-    formCard.value?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    setTimeout(() => formCard.value?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60);
 }
 function resetCompose() {
     custom.value = { title: '', body: '', url: '', audience: 'all', roles: [], user_ids: [] };
@@ -362,17 +367,21 @@ const showSave = computed(() => canWrite.value && ['overview', 'events', 'servic
 const eventsOn = computed(() => events.value.filter((e) => form.events[e.key]).length);
 const thisEnabled = computed(() => push.devices.some(isThisDevice));
 // Overview checklist: what still stands between "off" and "alerts reach people".
+// Overview / Events / Devices cards start collapsed; clicking a card header (not a control inside it) opens or closes it.
+const co = reactive({});
+const { compact, shown } = useCompactCards();
+const tog = (k, e) => { if (compact.value && !e.target.closest('input, label, button, a, select, textarea')) co[k] = !co[k]; };
 const steps = computed(() => [
-    { key: 'keys', ok: providerReady.value, title: form.provider === 'fcm' ? 'Google FCM credentials' : 'Keys', text: providerReady.value ? (form.provider === 'fcm' ? `Connected to the Firebase project "${fcm.project_id}".` : 'The signing keys are ready.') : (form.provider === 'fcm' ? 'Paste the Firebase service-account key and the web app config.' : 'Create the keys that sign every notification (free, nothing to register).'), action: { label: 'Go to Service', go: 'service' } },
-    { key: 'on', ok: form.enabled && providerReady.value, title: 'Push switched on', text: form.enabled ? 'Notifications are pushed to devices.' : 'Switch "Send push notifications" on above, then save.', action: null },
-    { key: 'https', ok: secureContext && !!f0.https, warn: secureContext && !f0.https, title: 'Secure connection', text: !secureContext ? `You are on ${origin}, which browsers do not allow for push (https or localhost only).` : f0.https ? 'The site is on https: phones and other computers can subscribe.' : `Works here on ${origin}. Phones need the site on https: set APP_URL to the https address in .env (now ${f0.app_url}).`, action: null },
-    { key: 'device', ok: thisEnabled.value, title: 'This browser', text: thisEnabled.value ? 'This browser is registered and will get alerts.' : 'Register this browser to receive alerts and to test.', action: { label: 'Open Devices', go: 'devices' } },
+    { key: 'keys', ok: providerReady.value, title: form.provider === 'fcm' ? 'Google FCM credentials' : 'Keys', text: providerReady.value ? (form.provider === 'fcm' ? `Connected to the Firebase project "${fcm.project_id}".` : 'The signing keys are ready.') : (form.provider === 'fcm' ? 'Paste the Firebase key and web app config.' : 'Create the signing keys (free).'), action: { label: 'Service', go: 'service' } },
+    { key: 'on', ok: form.enabled && providerReady.value, title: 'Push switched on', text: form.enabled ? 'Notifications are pushed to devices.' : 'Turn on "Send push notifications" above, then save.', action: null },
+    { key: 'https', ok: secureContext && !!f0.https, warn: secureContext && !f0.https, title: 'Secure connection', text: !secureContext ? `Browsers allow push on https or localhost only (now ).` : f0.https ? 'Site is on https: phones can subscribe.' : `Phones need https: set APP_URL to the https address in .env (now ).`, action: null },
+    { key: 'device', ok: thisEnabled.value, title: 'This browser', text: thisEnabled.value ? 'This browser is registered and will get alerts.' : 'Register this browser to get alerts and test.', action: { label: 'Devices', go: 'devices' } },
 ]);
 const permissionText = computed(() => ({ granted: 'Allowed', denied: 'Blocked', default: 'Not asked yet', unsupported: 'Not supported' }[push.permission] ?? push.permission));
 </script>
 
 <template>
-    <div :class="['np-wrap', { wide: sub === 'send' }]">
+    <div :class="['np-wrap', { wide: sub === 'send', 'np-fixed': !compact }]">
         <!-- Sub-tabs -->
         <ul class="np-tabs st-sub" role="tablist">
             <li v-for="t in SUBS" :key="t.key">
@@ -388,34 +397,34 @@ const permissionText = computed(() => ({ granted: 'Allowed', denied: 'Blocked', 
 
         <!-- ============ Overview ============ -->
         <section v-show="sub === 'overview'" class="np-panel">
-            <div class="gs-card open">
-                <div class="gs-head" style="cursor: default">
+            <div :class="['gs-card', { open: shown(co.push) }]">
+                <div class="gs-head" @click="tog('push', $event)">
                     <span class="gs-icon"><i class="bi bi-bell"></i></span>
                     <h5>Push notifications</h5>
                     <span :class="['gs-pill', ready ? 'ok' : 'muted']">{{ ready ? 'On' : 'Off' }}</span>
                 </div>
-                <p class="gs-note">Send alerts to the browsers and phones of signed-in users, even when the app is closed. Works with the free standard Web Push: no account or key from Google is needed.</p>
+                <p class="gs-note">Alerts to signed-in users' browsers and phones, even when the app is closed. Free Web Push, no Google account needed.</p>
                 <div class="gs-row">
                     <div>
                         <label class="fw-semibold" for="push_enabled">Send push notifications</label>
-                        <div class="small text-muted">Off: nothing is pushed to devices (devices stay saved). The bell inbox still fills.</div>
+                        <div class="small text-muted">Off = nothing is pushed (devices stay saved). The bell inbox still fills.</div>
                     </div>
                     <div class="form-check form-switch m-0"><input id="push_enabled" v-model="form.enabled" class="form-check-input" type="checkbox" role="switch" :disabled="!canWrite || !providerReady" /></div>
                 </div>
                 <div v-if="form.errors.enabled" class="text-danger small mt-1">{{ form.errors.enabled }}</div>
             </div>
 
-            <div class="gs-card open">
-                <div class="gs-head" style="cursor: default"><span class="gs-icon"><i class="bi bi-list-check"></i></span><h5>Setup checklist</h5><span class="gs-pill muted">{{ steps.filter((x) => x.ok).length }}/{{ steps.length }}</span></div>
+            <div :class="['gs-card', { open: shown(co.check) }]">
+                <div class="gs-head" @click="tog('check', $event)"><span class="gs-icon"><i class="bi bi-list-check"></i></span><h5>Setup checklist</h5><span class="gs-pill muted">{{ steps.filter((x) => x.ok).length }}/{{ steps.length }}</span></div>
                 <div v-for="(st, i) in steps" :key="st.key" class="np-step">
                     <span :class="['np-num', st.ok ? 'ok' : st.warn ? 'warn' : '']"><i v-if="st.ok" class="bi bi-check-lg"></i><i v-else-if="st.warn" class="bi bi-exclamation-lg"></i><template v-else>{{ i + 1 }}</template></span>
-                    <div class="flex-grow-1"><div class="fw-semibold">{{ st.title }}</div><div class="small text-muted">{{ st.text }}</div></div>
-                    <button v-if="st.action && !st.ok" type="button" class="btn btn-sm btn-outline-primary" @click="sub = st.action.go">{{ st.action.label }}<i class="bi bi-arrow-right ms-1"></i></button>
+                    <div class="flex-grow-1 np-step-body"><div class="fw-semibold np-step-title">{{ st.title }}</div><div class="small text-muted np-step-text">{{ st.text }}</div></div>
+                    <button v-if="st.action && !st.ok" type="button" class="btn btn-sm btn-outline-primary np-step-go" @click="sub = st.action.go">{{ st.action.label }}<i class="bi bi-arrow-right ms-1"></i></button>
                 </div>
             </div>
 
-            <div class="gs-card open">
-                <div class="gs-head" style="cursor: default"><span class="gs-icon"><i class="bi bi-send-check"></i></span><h5>Test</h5></div>
+            <div :class="['gs-card', { open: shown(co.test) }]">
+                <div class="gs-head" @click="tog('test', $event)"><span class="gs-icon"><i class="bi bi-send-check"></i></span><h5>Test</h5></div>
                 <div v-if="!providerReady" class="small text-muted">Set up the service first (Service tab), then you can send a test.</div>
                 <template v-else>
                     <div class="d-flex flex-wrap align-items-center gap-2">
@@ -441,19 +450,19 @@ const permissionText = computed(() => ({ granted: 'Allowed', denied: 'Blocked', 
 
         <!-- ============ Events ============ -->
         <section v-show="sub === 'events'" class="np-panel">
-            <div class="gs-card open">
-                <div class="gs-head" style="cursor: default"><span class="gs-icon"><i class="bi bi-lightning-charge"></i></span><h5>What to send</h5><span class="gs-pill muted">{{ eventsOn }}/{{ events.length }} on</span><button type="button" class="btn btn-sm btn-link ms-auto p-0" @click="toggleAllGroups">{{ allOpen ? 'Collapse all' : 'Expand all' }}</button></div>
+            <div :class="['gs-card', { open: shown(co.what) }]">
+                <div class="gs-head" @click="tog('what', $event)"><span class="gs-icon"><i class="bi bi-lightning-charge"></i></span><h5>What to send</h5><span class="gs-pill muted">{{ eventsOn }}/{{ events.length }} on</span><button type="button" class="np-expall ms-auto" :title="allOpen ? 'Collapse every group' : 'Expand every group'" @click="toggleAllGroups"><i :class="['bi', allOpen ? 'bi-arrows-collapse' : 'bi-arrows-expand']"></i><span>{{ allOpen ? 'Collapse' : 'Expand' }}</span></button></div>
                 <p class="gs-note">Switch an event on or off. Open an event to give it its own recipients instead of the default.</p>
                 <div v-for="g in eventGroups" :key="g.key" class="np-group">
                     <div :class="['np-ghead', { open: groupOpen[g.key] }]">
                         <button type="button" class="np-gtoggle" :aria-expanded="!!groupOpen[g.key]" @click="groupOpen[g.key] = !groupOpen[g.key]">
                             <span class="np-gic"><i :class="['bi', g.icon]"></i></span>
                             <span class="np-gtx"><span class="fw-semibold">{{ g.title }}</span><small>{{ groupOnCount(g) }} of {{ g.items.length }} on</small></span>
-                            <i :class="['bi ms-auto np-gcaret', groupOpen[g.key] ? 'bi-chevron-up' : 'bi-chevron-down']"></i>
                         </button>
                         <div class="form-check form-switch m-0" :title="groupState(g) === 'all' ? 'Turn this group off' : 'Turn this group on'">
                             <input class="form-check-input" type="checkbox" role="switch" :checked="groupState(g) === 'all'" :indeterminate.prop="groupState(g) === 'some'" :disabled="!canWrite" :aria-label="'All ' + g.title + ' events'" @change="setGroup(g, $event.target.checked)" />
                         </div>
+                        <button type="button" class="np-gcaret-btn" :aria-label="groupOpen[g.key] ? 'Collapse ' + g.title : 'Expand ' + g.title" @click="groupOpen[g.key] = !groupOpen[g.key]"><i :class="['bi', groupOpen[g.key] ? 'bi-chevron-up' : 'bi-chevron-down']"></i></button>
                     </div>
                     <div v-show="groupOpen[g.key]">
                         <div v-for="e in g.items" :key="e.key" :class="['np-ev', { off: !form.events[e.key], open: evOpen[e.key] }]">
@@ -465,15 +474,17 @@ const permissionText = computed(() => ({ granted: 'Allowed', denied: 'Blocked', 
                                 <div class="form-check form-switch m-0"><input :id="'ev-' + e.key" v-model="form.events[e.key]" class="form-check-input" type="checkbox" role="switch" :disabled="!canWrite" :aria-label="e.label" /></div>
                             </div>
                             <div v-show="evOpen[e.key]" class="np-evbody">
-                                <div class="small text-muted mb-2">{{ e.help }}</div>
-                                <div class="small mb-2">
-                                    <span class="text-muted me-2">Recipients:</span>
-                                    <label class="me-3"><input type="radio" :checked="!isCustom(e.key)" :disabled="!canWrite" @change="setCustom(e.key, false)" /> Default</label>
-                                    <label><input type="radio" :checked="isCustom(e.key)" :disabled="!canWrite" @change="setCustom(e.key, true)" /> Custom for this event</label>
+                                <div class="np-help">{{ e.help }}</div>
+                                <div class="np-rowline mb-2">
+                                    <span class="np-rl">Recipients</span>
+                                    <span class="np-seg2" role="radiogroup">
+                                        <label :class="{ on: !isCustom(e.key) }"><input type="radio" :checked="!isCustom(e.key)" :disabled="!canWrite" @change="setCustom(e.key, false)" />Default</label>
+                                        <label :class="{ on: isCustom(e.key) }"><input type="radio" :checked="isCustom(e.key)" :disabled="!canWrite" @change="setCustom(e.key, true)" />Custom</label>
+                                    </span>
                                 </div>
                                 <RecipientPicker v-if="isCustom(e.key)" v-model="form.recipients.events[e.key]" :roles="allRoles" :users="allUsers" :disabled="!canWrite" />
-                                <div class="small mt-2">
-                                    <span class="text-muted me-2">Level:</span>
+                                <div class="np-rowline mt-2">
+                                    <span class="np-rl">Level</span>
                                     <select v-model="form.sounds.events[e.key]" class="form-select form-select-sm d-inline-block w-auto" :disabled="!canWrite" :aria-label="e.label + ' level'">
                                         <option v-for="(label, lv) in levelLabels" :key="lv" :value="lv">{{ label }}</option>
                                     </select>
@@ -485,9 +496,9 @@ const permissionText = computed(() => ({ granted: 'Allowed', denied: 'Blocked', 
                 </div>
             </div>
 
-            <div class="gs-card open">
-                <div class="gs-head" style="cursor: default"><span class="gs-icon"><i class="bi bi-volume-up"></i></span><h5>Alert sounds</h5></div>
-                <p class="gs-note">The tone played in the app when an alert arrives. Each event has a level (open an event to change it). A closed browser or a locked phone plays its own notification sound instead: Critical and High alerts are then marked with \uD83D\uDEA8 / \u26A0\uFE0F in the title, vibrate strongly and stay on screen until dismissed. To change the phone's own sound: Android Settings &rsaquo; Apps &rsaquo; Chrome (or the installed app) &rsaquo; Notifications.</p>
+            <div :class="['gs-card', { open: shown(co.sounds) }]">
+                <div class="gs-head" @click="tog('sounds', $event)"><span class="gs-icon"><i class="bi bi-volume-up"></i></span><h5>Alert sounds</h5></div>
+                <p class="gs-note">Tone played in the app when an alert arrives; each event has a level. Closed browser or locked phone use their own sound (Critical / High alerts are marked 🚨 / ⚠️ and stay on screen).</p>
                 <div class="np-sounds">
                     <div class="np-srow">
                         <span class="np-slabel">Default</span>
@@ -520,17 +531,17 @@ const permissionText = computed(() => ({ granted: 'Allowed', denied: 'Blocked', 
                 </div>
             </div>
 
-            <div class="gs-card open">
-                <div class="gs-head" style="cursor: default"><span class="gs-icon"><i class="bi bi-people"></i></span><h5>Who gets them</h5></div>
-                <p class="gs-note">Default for every event: everyone, chosen roles, or chosen users. Company events reach only users who can use that company. Database-down alerts cannot be sent if the database is fully unreachable.</p>
+            <div :class="['gs-card', { open: shown(co.who) }]">
+                <div class="gs-head" @click="tog('who', $event)"><span class="gs-icon"><i class="bi bi-people"></i></span><h5>Who gets them</h5></div>
+                <p class="gs-note">Default recipients for every event. Company events reach only users who can use that company.</p>
                 <RecipientPicker v-model="form.recipients.default" :roles="allRoles" :users="allUsers" :disabled="!canWrite" />
             </div>
         </section>
 
         <!-- ============ Devices ============ -->
         <section v-show="sub === 'devices'" class="np-panel">
-            <div class="gs-card open">
-                <div class="gs-head" style="cursor: default"><span class="gs-icon"><i class="bi bi-phone"></i></span><h5>This device</h5><span :class="['gs-pill', thisEnabled ? 'ok' : 'muted']">{{ thisEnabled ? 'Registered' : 'Not registered' }}</span></div>
+            <div :class="['gs-card', { open: shown(co.thisdev) }]">
+                <div class="gs-head" @click="tog('thisdev', $event)"><span class="gs-icon"><i class="bi bi-phone"></i></span><h5>This device</h5><span :class="['gs-pill', thisEnabled ? 'ok' : 'muted']">{{ thisEnabled ? 'Registered' : 'Not registered' }}</span></div>
                 <div class="np-check">
                     <div class="small mb-2">
                         <span class="me-3"><i :class="['bi me-1', supported ? 'bi-check-circle text-success' : 'bi-x-circle text-danger']"></i>{{ supported ? 'Browser supports push' : 'Browser cannot push here (needs https)' }}</span>
@@ -552,8 +563,8 @@ const permissionText = computed(() => ({ granted: 'Allowed', denied: 'Blocked', 
                 </template>
             </div>
 
-            <div class="gs-card open">
-                <div class="gs-head" style="cursor: default"><span class="gs-icon"><i class="bi bi-phone-vibrate"></i></span><h5>All devices</h5><span class="gs-pill muted">{{ devices.length }}</span><button v-if="canWrite" type="button" class="btn btn-sm btn-outline-primary ms-auto" @click="addOpen = !addOpen"><i class="bi bi-plus-lg me-1"></i>Add phone manually</button></div>
+            <div :class="['gs-card', { open: shown(co.alldev) }]">
+                <div class="gs-head" @click="tog('alldev', $event)"><span class="gs-icon"><i class="bi bi-phone-vibrate"></i></span><h5>All devices</h5><span class="gs-pill muted">{{ devices.length }}</span><button v-if="canWrite" type="button" class="btn btn-sm btn-outline-primary ms-auto" @click="addOpen = !addOpen"><i class="bi bi-plus-lg me-1"></i>Add phone manually</button></div>
                 <div v-if="addOpen" class="np-add">
                     <div v-if="!canAddDevice" class="small text-warning"><i class="bi bi-exclamation-triangle me-1"></i>Manual add works with Google FCM only. Select it in the Service tab first.</div>
                     <template v-else>
@@ -612,8 +623,8 @@ const permissionText = computed(() => ({ granted: 'Allowed', denied: 'Blocked', 
             <div class="np-split">
             <div class="np-left">
             <!-- Sent notifications -->
-            <div class="gs-card open">
-                <div class="gs-head" style="cursor: default">
+            <div :class="['gs-card', { open: shown(co.sent) }]">
+                <div class="gs-head" @click="tog('sent', $event)">
                     <span class="gs-icon"><i class="bi bi-megaphone"></i></span><h5>Sent notifications</h5><span class="gs-pill muted">{{ hist.total }}</span>
                 </div>
                 <p class="gs-note mb-2">Custom notifications you sent. Open a row for its details, or press <strong>Use again</strong> there to fill the form on the right.</p>
@@ -651,8 +662,8 @@ const permissionText = computed(() => ({ granted: 'Allowed', denied: 'Blocked', 
 
             </div>
             <div class="np-right">
-                <div ref="formCard" class="gs-card open">
-                    <div class="gs-head" style="cursor: default"><span class="gs-icon"><i class="bi bi-send"></i></span><h5>Send a custom notification</h5></div>
+                <div ref="formCard" :class="['gs-card', { open: shown(co.form) }]">
+                    <div class="gs-head" @click="tog('form', $event)"><span class="gs-icon"><i class="bi bi-send"></i></span><h5>Send a custom notification</h5></div>
                     <p class="gs-note">It shows in the bell of everyone you choose; devices with push on also get a popup.</p>
                     <div class="np-sec">1 · Message</div>
                     <label class="np-lbl" for="cn-title">Title</label>
@@ -760,9 +771,9 @@ const permissionText = computed(() => ({ granted: 'Allowed', denied: 'Blocked', 
                 <!-- Step 2 -->
                 <div :class="['np-step mb-3', !step1Ok && 'np-locked']">
                     <div class="fw-semibold"><span :class="['np-num', step2Ok && 'done']">{{ step2Ok ? '✓' : '2' }}</span> Web app config</div>
-                    <div class="small text-muted ms-4 mb-2"><em>Project settings &rsaquo; General &rsaquo; Your apps &rsaquo; Add app &rsaquo; Web (&lt;/&gt;)</em>. Copy the <code>firebaseConfig</code> block and paste it here: the fields fill themselves.</div>
+                    <div class="small text-muted ms-4 mb-2"><em>Project settings &rsaquo; General &rsaquo; Your apps &rsaquo; Add app &rsaquo; Web (&lt;/&gt;)</em>. Copy the <code>{{ fbName }}</code> block and paste it here: the fields fill themselves.</div>
                     <div class="ms-4">
-                        <textarea v-model="fcmConfigText" class="form-control form-control-sm font-monospace mb-2" rows="3" :disabled="!canWrite || !step1Ok" placeholder='const firebaseConfig = { apiKey: "…", projectId: "…", … };'></textarea>
+                        <textarea v-model="fcmConfigText" class="form-control form-control-sm font-monospace mb-2" rows="3" :disabled="!canWrite || !step1Ok" :placeholder="fbPlaceholder"></textarea>
                         <div class="row g-2">
                             <div class="col-md-6"><label class="np-lbl">API key</label><input v-model="fcmForm.apiKey" class="form-control form-control-sm" :disabled="!canWrite || !step1Ok" autocomplete="off" /></div>
                             <div class="col-md-6"><label class="np-lbl">Project ID</label><input v-model="fcmForm.projectId" class="form-control form-control-sm" :disabled="!canWrite || !step1Ok" autocomplete="off" /></div>
@@ -838,6 +849,18 @@ const permissionText = computed(() => ({ granted: 'Allowed', denied: 'Blocked', 
 .np-num { flex: none; width: 30px; height: 30px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-weight: 700; font-size: .85rem; background: rgba(128, 128, 128, .15); color: var(--text-muted, #64748b); }
 .np-num.ok { background: rgba(22, 163, 74, .16); color: #16a34a; }
 .np-num.warn { background: rgba(245, 158, 11, .18); color: #d97706; }
+.np-step { align-items: flex-start; }
+.np-step-body { min-width: 0; }
+.np-step-title { font-size: .92rem; line-height: 1.25; }
+.np-step-text { font-size: .78rem; line-height: 1.3; margin-top: 1px; }
+.np-step-go { flex: 0 0 auto; align-self: center; white-space: nowrap; border-radius: 999px; padding: 2px 12px; font-size: .78rem; font-weight: 600; }
+@media (max-width: 767.98px) {
+    .np-step { gap: 10px; padding: 8px 0; }
+    .np-step .np-num { width: 26px; height: 26px; font-size: .78rem; margin-top: 1px; }
+    .np-step-title { font-size: .88rem; }
+    .np-step-text { font-size: .74rem; }
+    .np-step-go { padding: 1px 10px; font-size: .74rem; }
+}
 .np-add { border: 1px solid var(--bs-border-color, #e3e6ef); background: #f8f9fd; border-radius: 12px; padding: 14px; margin-bottom: 14px; }
 .np-how summary { cursor: pointer; font-size: .86rem; font-weight: 600; }
 .np-savebar { position: sticky; bottom: 0; z-index: 5; display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin-top: 4px; padding: 12px 14px; border: 1px solid var(--card-border, rgba(128, 128, 128, .25)); border-radius: 14px; background: var(--card-bg, #fff); box-shadow: 0 -6px 18px rgba(15, 23, 42, .08); }
@@ -874,6 +897,37 @@ const permissionText = computed(() => ({ granted: 'Allowed', denied: 'Blocked', 
 .np-ev { border: 1px solid var(--card-border, rgba(128, 128, 128, .2)); border-radius: 10px; padding: 8px 12px; margin: 0 0 6px; }
 .np-ev.open { background: rgba(var(--accent-rgb, 5, 150, 105), .04); }
 .np-ev.off .np-evname { opacity: .55; }
+/* Desktop: cards are always open, so no fold arrow and no pointer cursor on their header */
+.np-fixed .gs-head { cursor: default; }
+.np-fixed .gs-head::after { display: none; }
+.np-expall { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 12px; border-radius: 999px; border: 1px solid rgba(var(--accent-rgb, 5, 150, 105), .45); background: rgba(var(--accent-rgb, 5, 150, 105), .1); color: rgb(var(--accent-rgb, 5, 150, 105)); font-size: .78rem; font-weight: 700; white-space: nowrap; }
+.np-expall:hover { background: rgba(var(--accent-rgb, 5, 150, 105), .18); }
+.np-gcaret-btn { flex: 0 0 auto; width: 30px; height: 30px; display: inline-flex; align-items: center; justify-content: center; border: 1px solid var(--card-border, rgba(128, 128, 128, .3)); border-radius: 50%; background: var(--card-bg, #fff); color: var(--text-muted, #64748b); font-size: .8rem; }
+.np-gcaret-btn:hover { color: rgb(var(--accent-rgb, 5, 150, 105)); border-color: rgba(var(--accent-rgb, 5, 150, 105), .5); }
+.np-ghead.open .np-gcaret-btn { background: rgba(var(--accent-rgb, 5, 150, 105), .14); color: rgb(var(--accent-rgb, 5, 150, 105)); border-color: rgba(var(--accent-rgb, 5, 150, 105), .5); }
+.np-evname i { display: inline-flex; width: 18px; height: 18px; align-items: center; justify-content: center; border-radius: 6px; background: rgba(128, 128, 128, .14); opacity: 1; font-size: .62rem; }
+.np-ev.open .np-evname i { background: rgba(var(--accent-rgb, 5, 150, 105), .18); color: rgb(var(--accent-rgb, 5, 150, 105)); }
+.np-help { font-size: .8rem; color: var(--text-muted, #64748b); margin-bottom: 10px; line-height: 1.35; }
+.np-rowline { display: flex; align-items: center; gap: 10px; flex-wrap: nowrap; }
+.np-rl { flex: 0 0 74px; font-size: .7rem; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--text-muted, #64748b); }
+.np-seg2 { display: inline-flex; padding: 3px; gap: 2px; border-radius: 999px; background: rgba(128, 128, 128, .14); }
+.np-seg2 label { margin: 0; padding: 3px 14px; border-radius: 999px; font-size: .78rem; font-weight: 600; color: var(--text-muted, #64748b); cursor: pointer; }
+.np-seg2 label.on { background: rgb(var(--accent-rgb, 5, 150, 105)); color: #fff; box-shadow: 0 1px 4px rgba(var(--accent-rgb, 5, 150, 105), .35); }
+.np-seg2 input { position: absolute; opacity: 0; width: 0; height: 0; pointer-events: none; }
+.np-level-sel { min-width: 0; }
+@media (max-width: 767.98px) {
+    .np-ev { padding: 8px 10px; }
+    .np-evtop { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "name sw" "pill pill"; gap: 4px 10px; align-items: center; }
+    .np-evtop .np-evname { grid-area: name; font-size: .9rem; line-height: 1.25; display: flex; align-items: center; }
+    .np-evtop .np-pill { grid-area: pill; justify-self: start; margin-left: 28px; font-size: .68rem; padding: 1px 9px; }
+    .np-evtop .form-switch { grid-area: sw; }
+    .np-evbody { margin-top: 6px; padding-top: 8px; }
+    .np-rowline { gap: 8px; }
+    .np-rl { flex-basis: 66px; }
+    .np-rowline .form-select { width: auto; min-width: 110px; }
+    .np-seg2 label { padding: 3px 12px; }
+}
+@media (max-width: 575.98px) { .np-expall span { display: none; } .np-expall { width: 30px; padding: 0; justify-content: center; height: 30px; } }
 .np-evtop { display: flex; align-items: center; gap: 10px; }
 .np-evname { flex: 1; min-width: 0; background: none; border: 0; padding: 0; text-align: left; font-weight: 600; color: inherit; }
 .np-evname i { font-size: .7rem; opacity: .6; }
@@ -885,6 +939,23 @@ const permissionText = computed(() => ({ granted: 'Allowed', denied: 'Blocked', 
 .np-preview { margin-top: 12px; padding: 8px 12px; border-radius: 10px; background: rgba(var(--accent-rgb, 5, 150, 105), .07); font-size: .82rem; }
 .np-hbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end; margin-bottom: 12px; }
 .np-hf { display: flex; flex-direction: column; min-width: 110px; }
+@media (max-width: 767.98px) {
+    /* Custom notification (phones): 2-column filters, slim history rows, full-width form actions */
+    .np-hbar { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; align-items: end; }
+    .np-hbar .np-hgrow { grid-column: 1 / -1; }
+    .np-hbar .btn { grid-column: 1 / -1; }
+    .np-hf { min-width: 0; }
+    .np-hf .form-control, .np-hf .form-select { min-width: 0; width: 100%; }
+    .np-hrow.np-hmain { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "ic tx pill" "ic when when"; gap: 2px 10px; align-items: center; padding: 9px 4px; }
+    .np-hrow .np-hic { grid-area: ic; }
+    .np-hrow .np-htx { grid-area: tx; min-width: 0; }
+    .np-hrow .gs-pill { grid-area: pill; }
+    .np-hrow .np-hwhen { grid-area: when; font-size: .72rem; color: var(--text-muted, #64748b); }
+    .np-hrow .np-hcaret { display: none; }
+    .np-right .gs-card .btn-primary, .np-right .gs-card .btn-outline-secondary { flex: 1 1 0; }
+    .np-right .gs-card .text-warning.me-auto { flex: 1 1 100%; margin-right: 0 !important; }
+    .np-preview { font-size: .8rem; }
+}
 .np-hgrow { flex: 1 1 180px; }
 .np-hempty { padding: 28px 12px; text-align: center; font-size: .86rem; color: var(--text-muted, #64748b); border: 1px dashed var(--card-border, rgba(128, 128, 128, .3)); border-radius: 12px; }
 .np-hempty i { display: block; font-size: 1.6rem; margin-bottom: 6px; opacity: .5; }

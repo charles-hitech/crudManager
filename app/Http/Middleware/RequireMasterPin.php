@@ -3,6 +3,7 @@
 namespace App\Http\Middleware;
 
 use App\Support\AttemptLimiter;
+use App\Support\LoginAlerts;
 use Closure;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\RateLimiter;
@@ -62,7 +63,7 @@ class RequireMasterPin
             app(ActivityLogger::class)->warning("Wrong master password from \"{$user->username}\" on ".$request->method().' /'.$request->path(), 'auth');
 
             $locked = RateLimiter::tooManyAttempts($key, self::MAX_ATTEMPTS);
-            \App\Support\LoginAlerts::pinFailed($user, (string) $request->ip(), $request->method().' /'.$request->path(), $locked);
+            LoginAlerts::pinFailed($user, (string) $request->ip(), $request->method().' /'.$request->path(), $locked);
 
             // The 5th wrong one starts the lock: say so with the seconds, so the dialog can count down.
             if (RateLimiter::tooManyAttempts($key, self::MAX_ATTEMPTS)) {
