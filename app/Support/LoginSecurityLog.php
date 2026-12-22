@@ -60,7 +60,7 @@ final class LoginSecurityLog
     }
 
     /**
-     * @param array{strikes?: int, lock_seconds?: int, actor?: string, note?: string, request?: Request} $extra
+     * @param  array{strikes?: int, lock_seconds?: int, actor?: string, note?: string, request?: Request}  $extra
      */
     public static function record(string $event, string $ip, ?User $user = null, ?string $typed = null, array $extra = []): void
     {

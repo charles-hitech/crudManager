@@ -14,14 +14,15 @@ use Modules\Company\Models\Company;
 use Modules\Company\Services\CurrentCompany;
 use Modules\Core\Traits\HasUserstamps;
 use Modules\Core\Traits\UsesCentralConnection;
+use Modules\Settings\Models\AppSetting;
 
 class User extends Authenticatable
 {
     /** @use HasFactory<UserFactory> */
     use HasFactory, Notifiable;
+
     use HasUserstamps;
     use SoftDeletes;
-
     use UsesCentralConnection;
 
     /** Slugs of the built-in roles seeded by the roles migration. */
@@ -97,15 +98,15 @@ class User extends Authenticatable
     public function twoFactorAvailable(): bool
     {
         return ($this->two_factor_policy ?: 'default') !== 'off'
-            && (\Modules\Settings\Models\AppSetting::ruleOn('allow_two_factor') || $this->hasTwoFactor()); // switch off: hide only, an existing setup stays manageable
+            && (AppSetting::ruleOn('allow_two_factor') || $this->hasTwoFactor()); // switch off: hide only, an existing setup stays manageable
     }
 
     /** The company (Settings > General) requires 2FA and this user is not exempt from it. */
     public function twoFactorRequired(): bool
     {
         return ($this->two_factor_policy ?: 'default') === 'default'
-            && \Modules\Settings\Models\AppSetting::ruleOn('allow_two_factor')
-            && \Modules\Settings\Models\AppSetting::get('require_two_factor') === '1';
+            && AppSetting::ruleOn('allow_two_factor')
+            && AppSetting::get('require_two_factor') === '1';
     }
 
     /** The IPs / ranges this user may sign in from (empty = no restriction). @return list<string> */

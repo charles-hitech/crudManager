@@ -4,9 +4,11 @@ namespace App\Support;
 
 use App\Models\Role;
 use App\Models\User;
+use App\Support\Push\WebPushCrypto;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Modules\Company\Models\Company;
 
 /**
  * Push notification settings (Settings > Notifications, super admin only), kept as global app_settings rows
@@ -269,6 +271,7 @@ final class PushSettings
 
         return false;
     }
+
     /** @return array{public: string, private: string, subject: string}|null */
     public static function vapid(): ?array
     {
@@ -385,7 +388,7 @@ final class PushSettings
     public static function allRoles(): array
     {
         try {
-            $companies = \Modules\Company\Models\Company::query()->pluck('name', 'id');
+            $companies = Company::query()->pluck('name', 'id');
 
             return Role::query()->where('is_active', true)->orderBy('name')->get(['slug', 'name', 'company_id'])
                 ->map(fn ($r) => ['slug' => $r->slug, 'name' => $r->name, 'company' => $r->company_id ? (string) ($companies[$r->company_id] ?? 'Company #'.$r->company_id) : 'System'])
@@ -419,6 +422,7 @@ final class PushSettings
 
         return $out;
     }
+
     /** @param array<string, mixed> $in validated: enabled, provider, events[key]=bool, roles[], subject */
     public static function save(array $in): void
     {
@@ -463,7 +467,7 @@ final class PushSettings
      */
     public static function createKeys(): array
     {
-        return \App\Support\Push\WebPushCrypto::createVapidKeys();
+        return WebPushCrypto::createVapidKeys();
     }
 
     /** New VAPID key pair. Old devices cannot be reached with it, so they are removed by the caller. */

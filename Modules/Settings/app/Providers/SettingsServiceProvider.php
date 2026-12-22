@@ -3,6 +3,7 @@
 namespace Modules\Settings\Providers;
 
 use Illuminate\Support\ServiceProvider;
+use Modules\Settings\Console\Commands\EncryptColumnsCommand;
 use Modules\Settings\Models\AppSetting;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
@@ -64,7 +65,7 @@ class SettingsServiceProvider extends ServiceProvider
      */
     protected function registerCommands(): void
     {
-        $this->commands([\Modules\Settings\Console\Commands\EncryptColumnsCommand::class]);
+        $this->commands([EncryptColumnsCommand::class]);
     }
 
     /**

@@ -17,7 +17,9 @@ use Modules\Company\Services\CurrentCompany;
 use Modules\Core\Services\ActivityLogger;
 use Modules\Core\Services\ModeManager;
 use Modules\Core\Tenancy\TenantManager;
+use Modules\Settings\Models\AppNotification;
 use Modules\Settings\Models\AppSetting;
+use Modules\Settings\Services\UiMigrator;
 
 /** General Setting (app name, logo, version) and Email Setting (SMTP) tabs. */
 class AppSettingsController extends Controller
@@ -95,8 +97,8 @@ class AppSettingsController extends Controller
                 'developer_email' => AppSetting::get('developer_email', ''),
                 'system_monitor_auto_refresh' => AppSetting::get('system_monitor_auto_refresh') !== '0',
                 'system_monitor_refresh_seconds' => (string) max(1, min(300, (int) AppSetting::get('system_monitor_refresh_seconds') ?: 10)),
-                'migrations_auto_off_minutes' => (string) \Modules\Settings\Services\UiMigrator::minutes('migrations'),
-                'db_tools_auto_lock_minutes' => (string) \Modules\Settings\Services\UiMigrator::minutes('tools'),
+                'migrations_auto_off_minutes' => (string) UiMigrator::minutes('migrations'),
+                'db_tools_auto_lock_minutes' => (string) UiMigrator::minutes('tools'),
                 'voice_agent_enabled' => AppSetting::voiceAgentEnabled(),
                 'data_protection_enabled' => AppSetting::dataProtectionEnabled(),
                 'allow_inspect' => AppSetting::inspectAllowed(),
@@ -191,7 +193,7 @@ class AppSettingsController extends Controller
                 ->where(fn ($q) => $q->whereNull('two_factor_policy')->orWhere('two_factor_policy', 'default'))
                 ->when($companyId > 0, fn ($q) => $q->whereHas('companies', fn ($c) => $c->where('companies.id', $companyId)))
                 ->pluck('id');
-            \Modules\Settings\Models\AppNotification::addFor($ids, '2fa_required', 'Two-factor is now required', 'Your company requires two-factor sign-in. Set it up in Profile > Security.', '/profile#security');
+            AppNotification::addFor($ids, '2fa_required', 'Two-factor is now required', 'Your company requires two-factor sign-in. Set it up in Profile > Security.', '/profile#security');
         } catch (\Throwable) {
             // never block saving the settings
         }
@@ -284,13 +286,13 @@ class AppSettingsController extends Controller
             if ($request->has('allow_inspect')) {
                 $values['allow_inspect'] = $request->boolean('allow_inspect') ? '1' : '0';
                 if ($values['allow_inspect'] !== (AppSetting::inspectAllowed() ? '1' : '0')) {
-                    app(\Modules\Core\Services\ActivityLogger::class)->warning('Browser inspect / DevTools '.($values['allow_inspect'] === '1' ? 'allowed' : 'blocked').' by '.$request->user()->username, 'auth');
+                    app(ActivityLogger::class)->warning('Browser inspect / DevTools '.($values['allow_inspect'] === '1' ? 'allowed' : 'blocked').' by '.$request->user()->username, 'auth');
                 }
             }
             if (array_key_exists('remember_days', $data)) {
                 $days = max(1, min(365, (int) ($data['remember_days'] ?? 30) ?: 30));
                 if ($days !== AppSetting::rememberDays()) {
-                    app(\Modules\Core\Services\ActivityLogger::class)->warning("\"Keep me signed in\" changed to {$days} days by ".$request->user()->username, 'auth');
+                    app(ActivityLogger::class)->warning("\"Keep me signed in\" changed to {$days} days by ".$request->user()->username, 'auth');
                 }
                 $values['remember_days'] = (string) $days;
             }

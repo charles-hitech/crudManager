@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\User;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\RateLimiter;
 use Mockery\MockInterface;
 use Modules\Core\Services\ActivityLogger;
 use Modules\Settings\Http\Controllers\ReverbSettingsController;
@@ -102,7 +103,7 @@ class ReverbControlAuditTest extends TestCase
 
         foreach (['start', 'stop', 'restart'] as $action) {
             foreach ([null, '0000'] as $sent) {   // no PIN, then a wrong PIN
-                \Illuminate\Support\Facades\RateLimiter::clear('master-pin:6'); // wrong PINs are rate limited per user; tested elsewhere
+                RateLimiter::clear('master-pin:6'); // wrong PINs are rate limited per user; tested elsewhere
                 $res = app(ReverbSettingsController::class)->control($this->superWithPin($sent), $action);
 
                 $this->assertSame(422, $res->getStatusCode(), "{$action} with PIN ".var_export($sent, true).' must be refused');

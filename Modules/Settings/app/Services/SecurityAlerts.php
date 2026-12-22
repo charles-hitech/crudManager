@@ -3,6 +3,7 @@
 namespace Modules\Settings\Services;
 
 use App\Support\CronAlerts;
+use App\Support\PushNotifier;
 use App\Support\Realtime;
 use Modules\Core\Services\ActivityLogger;
 use Modules\Settings\Models\AppSetting;
@@ -38,7 +39,7 @@ final class SecurityAlerts
                 ]);
                 self::email($result, $alerts);
                 try {
-                    \App\Support\PushNotifier::notify('security_scan', null, $result['status'] === 'compromised' ? 'Possible compromise detected' : 'Security warning', self::headline($result), '/settings/system-monitor/security');
+                    PushNotifier::notify('security_scan', null, $result['status'] === 'compromised' ? 'Possible compromise detected' : 'Security warning', self::headline($result), '/settings/system-monitor/security');
                 } catch (\Throwable) {
                 }
             } elseif ($hash === '' && $before !== '') {

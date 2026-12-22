@@ -23,9 +23,7 @@ class MenuSummary
         'logs' => ['categories' => null],
     ];
 
-    public function __construct(private string $mode)
-    {
-    }
+    public function __construct(private string $mode) {}
 
     public static function hasScope(string $key): bool
     {

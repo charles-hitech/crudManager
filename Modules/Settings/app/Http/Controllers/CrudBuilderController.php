@@ -3,12 +3,14 @@
 namespace Modules\Settings\Http\Controllers;
 
 use App\Http\Controllers\Controller;
+use App\Support\ColumnCrypt;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
-use Illuminate\Support\Facades\DB;
 use Modules\Core\Services\ActivityLogger;
 use Modules\Core\Support\CompanyDB;
 use Modules\Core\Tenancy\TenantManager;
@@ -77,7 +79,7 @@ class CrudBuilderController extends Controller
 
         return response()->json([
             'config' => $readOnly ? $this->lockReadOnly($config) : $config, 'primary_key' => $pk, 'indexed' => collect($schema['indexes'])->map(fn ($i) => $i['columns'][0] ?? null)->filter()->unique()->values()->all(), 'table_rows' => (int) $schema['rows'], 'read_only' => $readOnly,
-            'encrypted' => \App\Support\ColumnCrypt::registry()[$table] ?? [],
+            'encrypted' => ColumnCrypt::registry()[$table] ?? [],
             'encryptable' => collect(array_keys($schema['columns']))->mapWithKeys(fn ($n) => [$n => $readOnly ? 'System table: view only.' : CrudSchemaMapper::encryptReason($table, $n, $schema)])->all(),
             'protection_on' => AppSetting::dataProtectionEnabled(),
             'widget' => $widget ? ['id' => $widget->id, 'slug' => $widget->slug, 'title' => $widget->title, 'is_active' => $widget->is_active, 'per_page' => $widget->per_page] : null,
@@ -97,7 +99,7 @@ class CrudBuilderController extends Controller
         abort_unless(CrudWidget::query()->where('table_name', $d['table'])->exists(), 422, 'Save the screen first.');
         abort_unless(in_array($d['table'], SchemaInspector::allowedTables(), true), 422, 'System table: view only.');
         $on = (bool) $d['on'];
-        $registry = \App\Support\ColumnCrypt::registry();
+        $registry = ColumnCrypt::registry();
         if ($on) {
             try {
                 $schema = SchemaInspector::table($d['table'], true);
@@ -161,7 +163,7 @@ class CrudBuilderController extends Controller
         } catch (SchemaChangeException $e) {
             return response()->json(['message' => $e->getMessage()], 422);
         }
-        $names = array_values(array_filter(array_keys($schema['columns']), fn ($c) => ! CrudSchemaMapper::isSecretColumn($c) && ! \App\Support\ColumnCrypt::isEncrypted($table, $c)));
+        $names = array_values(array_filter(array_keys($schema['columns']), fn ($c) => ! CrudSchemaMapper::isSecretColumn($c) && ! ColumnCrypt::isEncrypted($table, $c)));
         $rules = CrudSchemaMapper::sanitizeRules((array) $request->input('rules', []), $names, 'rules');
         abort_unless($rules, 422, 'Add at least one line.');
         $cond = ['scope' => 'list_filter', 'target' => '', 'logic' => $request->input('logic') === 'OR' ? 'OR' : 'AND', 'rules' => $rules];
@@ -247,7 +249,7 @@ class CrudBuilderController extends Controller
             if ($v === '') {
                 continue;
             }
-            $val = \Illuminate\Support\Facades\Validator::make([$k => $v], [$k => $this->{$k.'Rules'}($w)]);
+            $val = Validator::make([$k => $v], [$k => $this->{$k.'Rules'}($w)]);
             $out[$k] = $val->fails() ? ['ok' => false, 'message' => $val->errors()->first($k)] : ['ok' => true];
         }
 
@@ -317,7 +319,6 @@ class CrudBuilderController extends Controller
 
         return $config;
     }
-
 
     /** @return list<array<string,mixed>> */
     private function widgetList(): array

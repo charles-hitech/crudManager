@@ -12,6 +12,7 @@ use Modules\Core\Services\ActivityLogger;
 use Modules\Core\Services\ModeManager;
 use Modules\Core\Support\CompanyDB;
 use Modules\Dashboard\Support\AgentActions;
+use Modules\MenuManagement\Services\MenuAccessService;
 use Modules\Settings\Models\AppSetting;
 
 /**
@@ -143,7 +144,7 @@ class AgentActionController extends Controller
         } catch (\Throwable) {
             return null;
         }
-        $access = app(\Modules\MenuManagement\Services\MenuAccessService::class);
+        $access = app(MenuAccessService::class);
         $menu = AgentActions::resolveSearchMenu($intent['menuText'], $menus, fn ($k) => $access->canRead($user, $k));
         if (! $menu) {
             return null; // not a menu it can search (or none the user may read): the normal agent carries on

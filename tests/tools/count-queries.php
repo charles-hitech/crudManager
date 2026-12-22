@@ -4,6 +4,8 @@
  * Queries one Inertia page runs, grouped (spot N+1).   php tests/tools/count-queries.php /settings [/another ...]
  */
 
+use App\Http\Middleware\HandleInertiaRequests;
+use App\Models\User;
 use Illuminate\Contracts\Http\Kernel;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -13,10 +15,10 @@ require __DIR__.'/../../vendor/autoload.php';
 $app = require __DIR__.'/../../bootstrap/app.php';
 $kernel = $app->make(Kernel::class);
 $app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap();
-$user = \App\Models\User::query()->first();
+$user = User::query()->first();
 foreach (array_slice($argv, 1) ?: ['/settings'] as $uri) {
     $req = Request::create($uri, 'GET', [], [], [], ['HTTP_X_INERTIA' => 'true', 'HTTP_X_REQUESTED_WITH' => 'XMLHttpRequest']);
-    $req->headers->set('X-Inertia-Version', (string) app(\App\Http\Middleware\HandleInertiaRequests::class)->version($req));
+    $req->headers->set('X-Inertia-Version', (string) app(HandleInertiaRequests::class)->version($req));
     Auth::guard('web')->setUser($user);
     $req->setUserResolver(fn () => $user);
     DB::flushQueryLog();

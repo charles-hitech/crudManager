@@ -9,6 +9,7 @@ use Tests\TestCase;
 class CrudCountsConfigTest extends TestCase
 {
     private const STATUS = ['column' => 's', 'values' => [['value' => 'pending'], ['value' => 'failed']]];
+
     private const NAMES = ['id', 's', 'created_at', 'price'];
 
     public function test_keeps_known_items_and_drops_unknown_ones(): void
@@ -71,7 +72,7 @@ class CrudCountsConfigTest extends TestCase
 
     public function test_card_width_is_one_of_the_known_sizes(): void
     {
-        $this->assertSame("fill", CrudSchemaMapper::sanitizeCounts(["size" => "fill"], null, self::NAMES)["size"]);
-        $this->assertSame("compact", CrudSchemaMapper::sanitizeCounts(["size" => "huge"], null, self::NAMES)["size"]);
+        $this->assertSame('fill', CrudSchemaMapper::sanitizeCounts(['size' => 'fill'], null, self::NAMES)['size']);
+        $this->assertSame('compact', CrudSchemaMapper::sanitizeCounts(['size' => 'huge'], null, self::NAMES)['size']);
     }
 }

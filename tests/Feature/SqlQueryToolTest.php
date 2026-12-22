@@ -217,7 +217,9 @@ class SqlQueryToolTest extends TestCase
         try {
             DB::table($t)->insert([['name' => 'a,"b"', 'api_token' => 'secret', 'note' => 'enc:v1:xx'], ['name' => "it's", 'api_token' => 'x', 'note' => '=1+1']]);
             $csv = '';
-            $r = SqlQueryRunner::export("SELECT * FROM `$t` ORDER BY id", 'csv', function ($c) use (&$csv) { $csv .= $c; });
+            $r = SqlQueryRunner::export("SELECT * FROM `$t` ORDER BY id", 'csv', function ($c) use (&$csv) {
+                $csv .= $c;
+            });
             $this->assertSame(2, $r['rows']);
             $this->assertStringStartsWith("\xEF\xBB\xBFid,name,api_token,note", $csv);
             $this->assertStringContainsString('"a,""b"""', $csv);
@@ -225,7 +227,9 @@ class SqlQueryToolTest extends TestCase
             $this->assertStringNotContainsString('enc:v1', $csv);
 
             $sql = '';
-            SqlQueryRunner::export("SELECT id, name FROM `$t` ORDER BY id", 'sql', function ($c) use (&$sql) { $sql .= $c; });
+            SqlQueryRunner::export("SELECT id, name FROM `$t` ORDER BY id", 'sql', function ($c) use (&$sql) {
+                $sql .= $c;
+            });
             $this->assertStringContainsString("INSERT INTO `$t` (`id`, `name`) VALUES", $sql);
             $this->assertStringContainsString("'it\'s'", $sql);
 

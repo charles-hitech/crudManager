@@ -2,6 +2,8 @@
 
 namespace Modules\Settings\Models;
 
+use App\Support\Llm\AgentLanguages;
+use App\Support\Llm\LlmProviders;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Support\Facades\Cache;
@@ -132,7 +134,7 @@ class AppSetting extends Model
         return [
             'enabled' => static::get('ai_enabled') === '1',
             'daily_limit' => max(1, min(5000, (int) static::get('ai_daily_limit', '200'))),
-            'language' => \App\Support\Llm\AgentLanguages::pick(static::get('ai_language'), null, static::aiLanguages()),
+            'language' => AgentLanguages::pick(static::get('ai_language'), null, static::aiLanguages()),
             'chain' => $chain,
             'has_key' => (bool) array_filter($chain, fn ($e) => $e['enabled'] && $e['key'] !== ''),
         ];
@@ -150,13 +152,13 @@ class AppSetting extends Model
     /** Languages the agent offers to this company (enabled ones only): code => name, native, tag. */
     public static function aiLanguages(): array
     {
-        return \App\Support\Llm\AgentLanguages::enabled(...static::aiLanguageSettings());
+        return AgentLanguages::enabled(...static::aiLanguageSettings());
     }
 
     /** Every language with `custom` and `enabled` flags, for the AI Assistant settings screen. */
     public static function aiLanguageRows(): array
     {
-        return \App\Support\Llm\AgentLanguages::build(...static::aiLanguageSettings());
+        return AgentLanguages::build(...static::aiLanguageSettings());
     }
 
     /**
@@ -172,13 +174,13 @@ class AppSetting extends Model
         if (is_array($raw)) {
             foreach ($raw as $e) {
                 $p = (string) ($e['provider'] ?? '');
-                if (\App\Support\Llm\LlmProviders::exists($p) && ! isset($out[$p])) {
+                if (LlmProviders::exists($p) && ! isset($out[$p])) {
                     $out[$p] = ['provider' => $p, 'model' => trim((string) ($e['model'] ?? '')), 'key_enc' => (string) ($e['key_enc'] ?? ''), 'enabled' => ! empty($e['enabled'])];
                 }
             }
         } elseif (($legacy = (string) static::get('ai_api_key', '')) !== '') {
             $p = (string) static::get('ai_provider', 'gemini');
-            $p = \App\Support\Llm\LlmProviders::exists($p) ? $p : 'gemini';
+            $p = LlmProviders::exists($p) ? $p : 'gemini';
             $out[$p] = ['provider' => $p, 'model' => trim((string) static::get('ai_model', '')), 'key_enc' => $legacy, 'enabled' => true];
         }
 

@@ -4,6 +4,9 @@ namespace App\Http\Middleware;
 
 use App\Support\BrandImage;
 use App\Support\CronJobs;
+use App\Support\LoginDevices;
+use App\Support\PushSettings;
+use App\Support\ReverbSettings;
 use App\View\Composers\SidebarComposer;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
@@ -72,14 +75,14 @@ class HandleInertiaRequests extends Middleware
                 'enabled' => AppSetting::realtimeEnabled(),
                 'channel' => ($cid = app(CurrentCompany::class)->current()?->id) ? 'company.'.$cid : null,
                 // Public connection details for Echo (read at runtime, no npm build needed).
-                'client' => \App\Support\ReverbSettings::client(),
+                'client' => ReverbSettings::client(),
                 // The signed-in user's own channel: the header bell refreshes the moment a notification is added.
                 'userChannel' => AppSetting::realtimeAvailable() ? 'App.Models.User.'.$user->id : null,
                 'monitorChannel' => $user->isSuperAdmin() && AppSetting::realtimeAvailable() ? 'system-monitor' : null,
             ] : null,
 
             // Alert sounds (Settings > Notifications): which tone each level plays, and each event's level. Played by the bell.
-            'alertSounds' => fn () => $user ? ['levels' => \App\Support\PushSettings::sounds()['levels'], 'events' => \App\Support\PushSettings::eventLevels(), 'library' => \App\Support\PushSettings::soundUrls()] : null,
+            'alertSounds' => fn () => $user ? ['levels' => PushSettings::sounds()['levels'], 'events' => PushSettings::eventLevels(), 'library' => PushSettings::soundUrls()] : null,
 
             // Company rules for the user form's Security box (Settings > General > User security rules).
             'securityRules' => fn () => $user ? [
@@ -89,7 +92,7 @@ class HandleInertiaRequests extends Middleware
             ] : null,
 
             // "Was this you?" for a sign-in from a new device or network, shown on the user's OTHER devices.
-            'loginAlert' => fn () => $user ? \App\Support\LoginDevices::pendingFor($request, $user) : null,
+            'loginAlert' => fn () => $user ? LoginDevices::pendingFor($request, $user) : null,
 
             // Top warning banner for system super admins: sensitive columns still stored as plain text (Settings > General can switch it off).
             'dataProtection' => fn () => ($user?->canManageMaintenance() && AppSetting::dataProtectionEnabled()) ? SensitiveColumnScanner::banner() : null,

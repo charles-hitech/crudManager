@@ -11,6 +11,7 @@ use App\Events\TablesChanged;
 use Illuminate\Support\Facades\Cache;
 use Modules\Company\Services\CurrentCompany;
 use Modules\Settings\Models\AppSetting;
+use Modules\Settings\Services\UiMigrator;
 
 /**
  * One place that fires Reverb events for the CURRENT company (web, or cron/CLI pinned with CurrentCompany::runAs).
@@ -57,7 +58,7 @@ class Realtime
             if (! AppSetting::realtimeAvailable() || Cache::has('rt.down')) {
                 return;
             }
-            event(new DbLocksChanged(\Modules\Settings\Services\UiMigrator::locks()));
+            event(new DbLocksChanged(UiMigrator::locks()));
         } catch (\Throwable $e) {
             try {
                 if (Cache::add('rt.down', 1, 30)) {

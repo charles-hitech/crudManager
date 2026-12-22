@@ -33,7 +33,7 @@ class ProcessKillerTest extends TestCase
 
     public function test_running_schema_changes_are_recognised(): void
     {
-        foreach (['ALTER TABLE a ADD b int', "  alter table a", '/* x */ CREATE INDEX i ON t(c)', 'drop table t', 'TRUNCATE t', 'rename table a to b'] as $sql) {
+        foreach (['ALTER TABLE a ADD b int', '  alter table a', '/* x */ CREATE INDEX i ON t(c)', 'drop table t', 'TRUNCATE t', 'rename table a to b'] as $sql) {
             $this->assertTrue(K::isDdl($sql), $sql);
         }
         foreach (['SELECT * FROM alter_log', 'insert into t values (1)', null, ''] as $sql) {

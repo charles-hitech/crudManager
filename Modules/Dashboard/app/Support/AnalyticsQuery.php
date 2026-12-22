@@ -92,6 +92,7 @@ class AnalyticsQuery
     {
         return ['module' => $module, 'range' => $range, 'from' => $from->format('Y-m-d'), 'to' => $to->format('Y-m-d'), 'label' => self::label($range, $from, $to)];
     }
+
     public function scope(Carbon $from, Carbon $to)
     {
         return CompanyDB::table('activity_log')->whereBetween('created_at', [$from, $to]);
@@ -147,6 +148,7 @@ class AnalyticsQuery
             ->groupBy('category')->orderByDesc('total')->get()
             ->map(fn ($r) => ['category' => (string) $r->category, 'last_at' => $r->last_at] + self::counts($r))->values()->all();
     }
+
     /** One short line of error text; with $mask emails and long numbers (ids, phone numbers) are hidden for the agent. */
     public static function clean(?string $text, int $max = 200, bool $mask = false): string
     {

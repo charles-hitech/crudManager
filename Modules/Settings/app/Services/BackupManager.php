@@ -2,6 +2,11 @@
 
 namespace Modules\Settings\Services;
 
+use App\Support\OpsAlerts;
+use Carbon\Carbon;
+use Illuminate\Contracts\Cache\Lock;
+use Illuminate\Database\Connection;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
@@ -23,7 +28,7 @@ final class BackupManager
     private const LOCK = 'db_backup_running';
 
     /** Backups and restores never run together: one shared lock. */
-    public static function lock(int $seconds = 3600): ?\Illuminate\Contracts\Cache\Lock
+    public static function lock(int $seconds = 3600): ?Lock
     {
         $lock = Cache::lock(self::LOCK, $seconds);
 
@@ -133,12 +138,12 @@ final class BackupManager
         }
 
         $out = ['ok' => $results !== [] && collect($results)->every(fn ($r) => $r['ok']), 'busy' => false, 'results' => $results];
-        \App\Support\OpsAlerts::backupFailed($out, $trigger);
+        OpsAlerts::backupFailed($out, $trigger);
 
         return $out;
     }
 
-    /** @return \Illuminate\Support\Collection<int,Company> */
+    /** @return Collection<int,Company> */
     public static function tenantCompanies()
     {
         try {
@@ -148,7 +153,7 @@ final class BackupManager
         }
     }
 
-    public static function tenantConnection(Company $company): \Illuminate\Database\Connection
+    public static function tenantConnection(Company $company): Connection
     {
         TenantManager::configure($company);
 
@@ -246,7 +251,7 @@ final class BackupManager
                     'by' => $meta['by'] ?? null,
                     'seconds' => $meta['seconds'] ?? null,
                     'remote' => $meta['remote'] ?? null,
-                    'created_at' => $meta['created_at'] ?? \Carbon\Carbon::createFromFormat('Ymd_His', $m[1])->toIso8601String(),
+                    'created_at' => $meta['created_at'] ?? Carbon::createFromFormat('Ymd_His', $m[1])->toIso8601String(),
                     'stamp' => $m[1],
                 ];
             }
@@ -288,7 +293,7 @@ final class BackupManager
                 continue;
             }
             $tooMany = $cfg['keep_count'] > 0 && $i >= $cfg['keep_count'];
-            $tooOld = $cfg['keep_days'] > 0 && \Carbon\Carbon::parse($b['created_at'])->lt(now()->subDays($cfg['keep_days']));
+            $tooOld = $cfg['keep_days'] > 0 && Carbon::parse($b['created_at'])->lt(now()->subDays($cfg['keep_days']));
             if (($tooMany || $tooOld) && self::delete($b['file'])) {
                 $removed++;
             }

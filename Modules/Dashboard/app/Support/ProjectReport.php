@@ -15,9 +15,7 @@ use Modules\Core\Support\CompanyDB;
  */
 class ProjectReport
 {
-    public function __construct(private string $mode)
-    {
-    }
+    public function __construct(private string $mode) {}
 
     /** Company overview for the current company: activity health, cron problems. Cached 30 s. */
     public function overview(?User $user, ?array $period = null): array
@@ -60,6 +58,7 @@ class ProjectReport
             'cron' => $this->cron(),
         ];
     }
+
     private function cron(): array
     {
         try {
@@ -88,6 +87,7 @@ class ProjectReport
             'lastActivityAt' => $q->lastActivityAt(),
         ];
     }
+
     /**
      * One row per company the user may use (all active companies for a super admin), each run as that company.
      *

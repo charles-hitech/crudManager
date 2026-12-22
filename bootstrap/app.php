@@ -1,20 +1,29 @@
 <?php
 
+use App\Http\Middleware\BlockBlacklistedIp;
+use App\Http\Middleware\EnforceTwoFactor;
 use App\Http\Middleware\EnsureCompanyNotDown;
 use App\Http\Middleware\EnsureMenuAccess;
-use App\Http\Middleware\EnforceTwoFactor;
 use App\Http\Middleware\EnsureUserActive;
 use App\Http\Middleware\HandleInertiaRequests;
 use App\Http\Middleware\IdentifyTenant;
 use App\Http\Middleware\RequireMasterPin;
 use App\Http\Middleware\SecurityHeaders;
+use App\Http\Middleware\ValidateCsrfToken;
 use App\Http\Middleware\VerifyCronApiKey;
+use App\Support\DatabaseAlerts;
+use App\Support\EncryptedEnv;
+use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
+use Illuminate\Http\Exceptions\ThrottleRequestsException;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
+use Modules\Core\Services\ActivityLogger;
 
 // Server without a plain .env: read the values from .env.encrypted in memory (no-op when a .env exists).
-\App\Support\EncryptedEnv::load(dirname(__DIR__));
+EncryptedEnv::load(dirname(__DIR__));
 
 return Application::configure(basePath: dirname(__DIR__))
     ->withRouting(
@@ -37,7 +46,7 @@ return Application::configure(basePath: dirname(__DIR__))
         // guard block running after every route registration in index.php).
         // EnsureCompanyNotDown sits after HandleInertiaRequests so the maintenance page gets the shared props,
         // IdentifyTenant first: points the tenant connection at the current company's database (no-op until ready).
-        $middleware->web(replace: [\Illuminate\Foundation\Http\Middleware\ValidateCsrfToken::class => \App\Http\Middleware\ValidateCsrfToken::class], prepend: [\App\Http\Middleware\BlockBlacklistedIp::class], append: [SecurityHeaders::class, IdentifyTenant::class, EnsureUserActive::class, EnforceTwoFactor::class, HandleInertiaRequests::class, EnsureCompanyNotDown::class]);
+        $middleware->web(replace: [Illuminate\Foundation\Http\Middleware\ValidateCsrfToken::class => ValidateCsrfToken::class], prepend: [BlockBlacklistedIp::class], append: [SecurityHeaders::class, IdentifyTenant::class, EnsureUserActive::class, EnforceTwoFactor::class, HandleInertiaRequests::class, EnsureCompanyNotDown::class]);
 
         $middleware->alias([
             'menu' => EnsureMenuAccess::class,
@@ -48,20 +57,20 @@ return Application::configure(basePath: dirname(__DIR__))
     ->withExceptions(function (Exceptions $exceptions) {
         // A request refused by a rate limit (429) is written to the activity log (category auth) so the agent can report
         // floods. One entry per IP and path every 5 minutes; returns null so the normal 429 response is unchanged.
-        $exceptions->render(function (\Illuminate\Http\Exceptions\ThrottleRequestsException $e, \Illuminate\Http\Request $request) {
+        $exceptions->render(function (ThrottleRequestsException $e, Request $request) {
             try {
                 $ip = (string) $request->ip();
-                if (\Illuminate\Support\Facades\Cache::add('ratelimit.log.'.sha1($ip.'|'.$request->path()), 1, 300)) {
-                    app(\Modules\Core\Services\ActivityLogger::class)->warning('Rate limit hit: '.$request->method().' /'.mb_substr($request->path(), 0, 80)." from IP {$ip}", 'auth');
+                if (Cache::add('ratelimit.log.'.sha1($ip.'|'.$request->path()), 1, 300)) {
+                    app(ActivityLogger::class)->warning('Rate limit hit: '.$request->method().' /'.mb_substr($request->path(), 0, 80)." from IP {$ip}", 'auth');
                 }
-            } catch (\Throwable) {
+            } catch (Throwable) {
             }
 
             return null;
         });
         // Database trouble (lock wait timeout, deadlock, too many connections, lost connection) becomes a push / bell alert.
         // It does not replace normal error reporting.
-        $exceptions->report(function (\Illuminate\Database\QueryException $e) {
-            \App\Support\DatabaseAlerts::report($e);
+        $exceptions->report(function (QueryException $e) {
+            DatabaseAlerts::report($e);
         });
     })->create();

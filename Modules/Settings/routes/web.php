@@ -1,20 +1,27 @@
 <?php
 
 use Illuminate\Support\Facades\Route;
+use Modules\Settings\Http\Controllers\AiAdminController;
 use Modules\Settings\Http\Controllers\AppSettingsController;
+use Modules\Settings\Http\Controllers\BlockedIpController;
 use Modules\Settings\Http\Controllers\CronController;
 use Modules\Settings\Http\Controllers\CrudBuilderController;
-use Modules\Settings\Http\Controllers\DataProtectionController;
 use Modules\Settings\Http\Controllers\CrudRecordController;
 use Modules\Settings\Http\Controllers\DashboardWidgetsController;
+use Modules\Settings\Http\Controllers\DataProtectionController;
 use Modules\Settings\Http\Controllers\LaravelLogController;
+use Modules\Settings\Http\Controllers\LoginSecurityController;
 use Modules\Settings\Http\Controllers\MigrateController;
+use Modules\Settings\Http\Controllers\NotificationInboxController;
 use Modules\Settings\Http\Controllers\ProcessKillController;
+use Modules\Settings\Http\Controllers\PushAdminController;
+use Modules\Settings\Http\Controllers\PushDeviceController;
+use Modules\Settings\Http\Controllers\ReverbSettingsController;
 use Modules\Settings\Http\Controllers\SchemaChangeController;
-use Modules\Settings\Http\Controllers\SecurityScanController;
-use Modules\Settings\Http\Controllers\SchemaToolsController;
 use Modules\Settings\Http\Controllers\SchemaPageController;
-use Modules\Settings\Http\Controllers\SettingsController;
+use Modules\Settings\Http\Controllers\SchemaToolsController;
+use Modules\Settings\Http\Controllers\SecurityScanController;
+use Modules\Settings\Http\Controllers\SocketController;
 use Modules\Settings\Http\Controllers\SystemMonitorController;
 use Modules\Settings\Http\Controllers\WorkflowController;
 
@@ -49,12 +56,12 @@ Route::middleware(['auth', 'menu:settings-dashboard,read'])->group(function () {
 
 // Socket tab (live updates): super admin only, menu key "settings-socket" (managed in Menu Manager).
 Route::middleware(['auth', 'menu:settings-socket,read'])->group(function () {
-    Route::get('/settings/socket', [\Modules\Settings\Http\Controllers\SocketController::class, 'index']);
-    Route::post('/settings/reverb', [\Modules\Settings\Http\Controllers\ReverbSettingsController::class, 'save'])->middleware('menu:settings-socket,write');
-    Route::post('/settings/reverb/companies', [\Modules\Settings\Http\Controllers\ReverbSettingsController::class, 'companies'])->middleware('menu:settings-socket,write');
-    Route::post('/settings/reverb/status', [\Modules\Settings\Http\Controllers\ReverbSettingsController::class, 'status'])->middleware('menu:settings-socket,write');
-    Route::post('/settings/reverb/test', [\Modules\Settings\Http\Controllers\ReverbSettingsController::class, 'test'])->middleware('menu:settings-socket,write');
-    Route::post('/settings/reverb/{action}', [\Modules\Settings\Http\Controllers\ReverbSettingsController::class, 'control'])->whereIn('action', ['start', 'stop', 'restart'])->middleware(['menu:settings-socket,write', 'throttle:app-sensitive']);
+    Route::get('/settings/socket', [SocketController::class, 'index']);
+    Route::post('/settings/reverb', [ReverbSettingsController::class, 'save'])->middleware('menu:settings-socket,write');
+    Route::post('/settings/reverb/companies', [ReverbSettingsController::class, 'companies'])->middleware('menu:settings-socket,write');
+    Route::post('/settings/reverb/status', [ReverbSettingsController::class, 'status'])->middleware('menu:settings-socket,write');
+    Route::post('/settings/reverb/test', [ReverbSettingsController::class, 'test'])->middleware('menu:settings-socket,write');
+    Route::post('/settings/reverb/{action}', [ReverbSettingsController::class, 'control'])->whereIn('action', ['start', 'stop', 'restart'])->middleware(['menu:settings-socket,write', 'throttle:app-sensitive']);
 });
 
 // General Setting tab — menu key "settings-general".
@@ -66,13 +73,13 @@ Route::middleware(['auth', 'menu:settings-general,read'])->group(function () {
 
 // Login Security menu (super admin only, MenuAccessService::SUPER_ONLY): every unauthorized attempt, the IP blacklist, block / unblock.
 Route::middleware(['auth', 'menu:login-security,read'])->group(function () {
-    Route::get('/settings/login-security', [\Modules\Settings\Http\Controllers\LoginSecurityController::class, 'index']);
+    Route::get('/settings/login-security', [LoginSecurityController::class, 'index']);
     Route::middleware(['menu:login-security,write', 'throttle:app-sensitive'])->group(function () {
-        Route::post('/settings/login-security/policy', [\Modules\Settings\Http\Controllers\LoginSecurityController::class, 'savePolicy'])->middleware('master.pin');
-        Route::post('/settings/blocked-ips', [\Modules\Settings\Http\Controllers\BlockedIpController::class, 'store']);
-        Route::delete('/settings/blocked-ips', [\Modules\Settings\Http\Controllers\BlockedIpController::class, 'destroy'])->middleware('master.pin');
-        Route::post('/settings/trusted-ips', [\Modules\Settings\Http\Controllers\BlockedIpController::class, 'trust'])->middleware('master.pin');
-        Route::delete('/settings/trusted-ips', [\Modules\Settings\Http\Controllers\BlockedIpController::class, 'untrust']);
+        Route::post('/settings/login-security/policy', [LoginSecurityController::class, 'savePolicy'])->middleware('master.pin');
+        Route::post('/settings/blocked-ips', [BlockedIpController::class, 'store']);
+        Route::delete('/settings/blocked-ips', [BlockedIpController::class, 'destroy'])->middleware('master.pin');
+        Route::post('/settings/trusted-ips', [BlockedIpController::class, 'trust'])->middleware('master.pin');
+        Route::delete('/settings/trusted-ips', [BlockedIpController::class, 'untrust']);
     });
 });
 
@@ -87,48 +94,48 @@ Route::middleware(['auth', 'menu:settings-general,read'])->group(function () {
 
 // AI Assistant tab: super admin only, menu key "settings-ai" (managed in Menu Manager). Saved for the company you are working in.
 Route::middleware(['auth', 'menu:settings-ai,read'])->group(function () {
-    Route::get('/settings/ai', [\Modules\Settings\Http\Controllers\AiAdminController::class, 'index']);
-    Route::get('/settings/ai/status', [\Modules\Settings\Http\Controllers\AiAdminController::class, 'status']);
+    Route::get('/settings/ai', [AiAdminController::class, 'index']);
+    Route::get('/settings/ai/status', [AiAdminController::class, 'status']);
     Route::middleware(['menu:settings-ai,write', 'throttle:app-sensitive'])->group(function () {
-        Route::post('/settings/ai', [\Modules\Settings\Http\Controllers\AiAdminController::class, 'save']);
-        Route::post('/settings/ai/test', [\Modules\Settings\Http\Controllers\AiAdminController::class, 'test']);
-        Route::post('/settings/ai/models', [\Modules\Settings\Http\Controllers\AiAdminController::class, 'models']);
+        Route::post('/settings/ai', [AiAdminController::class, 'save']);
+        Route::post('/settings/ai/test', [AiAdminController::class, 'test']);
+        Route::post('/settings/ai/models', [AiAdminController::class, 'models']);
     });
 });
 
 // Notifications tab (push): super admin only, menu key "settings-push" (managed in Menu Manager).
 Route::middleware(['auth', 'menu:settings-push,read'])->group(function () {
-    Route::get('/settings/push', [\Modules\Settings\Http\Controllers\PushAdminController::class, 'index']);
-    Route::get('/settings/push/broadcasts', [\Modules\Settings\Http\Controllers\PushAdminController::class, 'broadcasts']);
+    Route::get('/settings/push', [PushAdminController::class, 'index']);
+    Route::get('/settings/push/broadcasts', [PushAdminController::class, 'broadcasts']);
     Route::middleware(['menu:settings-push,write', 'throttle:app-sensitive'])->group(function () {
-        Route::post('/settings/push', [\Modules\Settings\Http\Controllers\PushAdminController::class, 'save']);
-        Route::post('/settings/push/sounds', [\Modules\Settings\Http\Controllers\PushAdminController::class, 'storeSound']);
-        Route::delete('/settings/push/sounds/{id}', [\Modules\Settings\Http\Controllers\PushAdminController::class, 'destroySound'])->where('id', '[A-Za-z0-9_]+');
-        Route::post('/settings/push/generate', [\Modules\Settings\Http\Controllers\PushAdminController::class, 'generate']);
-        Route::post('/settings/push/fcm', [\Modules\Settings\Http\Controllers\PushAdminController::class, 'saveFcm']);
-        Route::delete('/settings/push/fcm', [\Modules\Settings\Http\Controllers\PushAdminController::class, 'removeFcm']);
-        Route::post('/settings/push/fcm/check', [\Modules\Settings\Http\Controllers\PushAdminController::class, 'checkFcm']);
-        Route::post('/settings/push/test', [\Modules\Settings\Http\Controllers\PushAdminController::class, 'test']);
-        Route::post('/settings/push/send', [\Modules\Settings\Http\Controllers\PushAdminController::class, 'send']);
-        Route::post('/settings/push/devices', [\Modules\Settings\Http\Controllers\PushAdminController::class, 'addDevice']);
-        Route::delete('/settings/push/devices/{id}', [\Modules\Settings\Http\Controllers\PushAdminController::class, 'destroyDevice'])->whereNumber('id');
+        Route::post('/settings/push', [PushAdminController::class, 'save']);
+        Route::post('/settings/push/sounds', [PushAdminController::class, 'storeSound']);
+        Route::delete('/settings/push/sounds/{id}', [PushAdminController::class, 'destroySound'])->where('id', '[A-Za-z0-9_]+');
+        Route::post('/settings/push/generate', [PushAdminController::class, 'generate']);
+        Route::post('/settings/push/fcm', [PushAdminController::class, 'saveFcm']);
+        Route::delete('/settings/push/fcm', [PushAdminController::class, 'removeFcm']);
+        Route::post('/settings/push/fcm/check', [PushAdminController::class, 'checkFcm']);
+        Route::post('/settings/push/test', [PushAdminController::class, 'test']);
+        Route::post('/settings/push/send', [PushAdminController::class, 'send']);
+        Route::post('/settings/push/devices', [PushAdminController::class, 'addDevice']);
+        Route::delete('/settings/push/devices/{id}', [PushAdminController::class, 'destroyDevice'])->whereNumber('id');
     });
 });
 // Bell inbox: every signed-in user reads and clears only their own notifications.
 Route::middleware(['auth', 'throttle:app-monitor'])->group(function () {
-    Route::get('/notifications/all', [\Modules\Settings\Http\Controllers\NotificationInboxController::class, 'page']);
-    Route::get('/notifications', [\Modules\Settings\Http\Controllers\NotificationInboxController::class, 'index']);
-    Route::post('/notifications/clear', [\Modules\Settings\Http\Controllers\NotificationInboxController::class, 'clear']);
-    Route::post('/notifications/read', [\Modules\Settings\Http\Controllers\NotificationInboxController::class, 'read']);
+    Route::get('/notifications/all', [NotificationInboxController::class, 'page']);
+    Route::get('/notifications', [NotificationInboxController::class, 'index']);
+    Route::post('/notifications/clear', [NotificationInboxController::class, 'clear']);
+    Route::post('/notifications/read', [NotificationInboxController::class, 'read']);
 });
 // "My devices": any signed-in user with an allowed role manages only their own devices.
 Route::middleware(['auth', 'throttle:app-general'])->group(function () {
-    Route::get('/push/config', [\Modules\Settings\Http\Controllers\PushDeviceController::class, 'config']);
-    Route::post('/push/subscribe', [\Modules\Settings\Http\Controllers\PushDeviceController::class, 'subscribe']);
-    Route::post('/push/unsubscribe', [\Modules\Settings\Http\Controllers\PushDeviceController::class, 'unsubscribe']);
-    Route::post('/push/signed-out', [\Modules\Settings\Http\Controllers\PushDeviceController::class, 'signedOut']);
-    Route::patch('/push/devices/{id}', [\Modules\Settings\Http\Controllers\PushDeviceController::class, 'rename'])->whereNumber('id');
-    Route::post('/push/test', [\Modules\Settings\Http\Controllers\PushDeviceController::class, 'test']);
+    Route::get('/push/config', [PushDeviceController::class, 'config']);
+    Route::post('/push/subscribe', [PushDeviceController::class, 'subscribe']);
+    Route::post('/push/unsubscribe', [PushDeviceController::class, 'unsubscribe']);
+    Route::post('/push/signed-out', [PushDeviceController::class, 'signedOut']);
+    Route::patch('/push/devices/{id}', [PushDeviceController::class, 'rename'])->whereNumber('id');
+    Route::post('/push/test', [PushDeviceController::class, 'test']);
 });
 
 // Security as its own menu (same page as the System Monitor tab) - menu key "security" (MenuAccessService::SUPER_ONLY).

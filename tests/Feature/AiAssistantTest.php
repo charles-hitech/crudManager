@@ -3,8 +3,11 @@
 namespace Tests\Feature;
 
 use App\Models\User;
+use App\Support\Llm\AgentLanguages;
+use App\Support\Llm\LlmChain;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
+use Modules\Core\Services\ActivityLogger;
 use Modules\Dashboard\Support\AiAssistant;
 use Modules\Settings\Models\AppSetting;
 use Tests\TestCase;
@@ -15,16 +18,16 @@ class AiAssistantTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
-        $this->instance(\Modules\Core\Services\ActivityLogger::class, \Mockery::mock(\Modules\Core\Services\ActivityLogger::class)->shouldIgnoreMissing());
+        $this->instance(ActivityLogger::class, \Mockery::mock(ActivityLogger::class)->shouldIgnoreMissing());
         foreach (['gemini', 'groq'] as $p) {
-            \App\Support\Llm\LlmChain::clear(0, $p);
+            LlmChain::clear(0, $p);
         }
     }
 
     protected function tearDown(): void
     {
         foreach (['gemini', 'groq'] as $p) {
-            \App\Support\Llm\LlmChain::clear(0, $p);
+            LlmChain::clear(0, $p);
         }
         Cache::forget('app_settings.all.'.AppSetting::companyId());
         Cache::forget('ai.day.0.'.now()->format('Ymd'));
@@ -85,7 +88,7 @@ class AiAssistantTest extends TestCase
 
         $this->assertTrue($r['ok']);
         $this->assertSame(['groq', 'Groq', true], [$r['provider'], $r['label'], $r['fell_back']]);
-        \App\Support\Llm\LlmChain::clear(0, 'gemini');
+        LlmChain::clear(0, 'gemini');
     }
 
     public function test_enabled_without_a_key_is_still_off(): void
@@ -171,19 +174,19 @@ class AiAssistantTest extends TestCase
             ['code' => 'zz', 'name' => 'Okay', 'native' => 'x', 'tag' => 'bad tag'],
             ['code' => 'ur', 'name' => 'Duplicate', 'native' => 'x', 'tag' => 'ur-PK'],
         ];
-        $this->assertSame([$good], \App\Support\Llm\AgentLanguages::cleanCustom(array_merge([$good], $bad)));
-        $this->assertSame(['en'], array_keys(\App\Support\Llm\AgentLanguages::enabled(array_keys(\App\Support\Llm\AgentLanguages::all()), [])), 'never empty');
+        $this->assertSame([$good], AgentLanguages::cleanCustom(array_merge([$good], $bad)));
+        $this->assertSame(['en'], array_keys(AgentLanguages::enabled(array_keys(AgentLanguages::all()), [])), 'never empty');
     }
 
     public function test_the_language_list_is_consistent(): void
     {
-        foreach (\App\Support\Llm\AgentLanguages::all() as $code => $l) {
+        foreach (AgentLanguages::all() as $code => $l) {
             $this->assertNotSame('', $l['name']);
             $this->assertMatchesRegularExpression('/^[a-z]{2}-[A-Z]{2}$/', $l['tag']);
-            $this->assertTrue(\App\Support\Llm\AgentLanguages::exists($code));
+            $this->assertTrue(AgentLanguages::exists($code));
         }
-        $this->assertSame('en', \App\Support\Llm\AgentLanguages::pick('nope'));
-        $this->assertSame('ne', \App\Support\Llm\AgentLanguages::pick('ne'));
+        $this->assertSame('en', AgentLanguages::pick('nope'));
+        $this->assertSame('ne', AgentLanguages::pick('ne'));
     }
 
     public function test_provider_failures_become_a_safe_message(): void

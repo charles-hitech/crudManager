@@ -77,7 +77,7 @@ final class LoginBlocklist
     /**
      * Count one wrong sign-in (and write it to the Login Security log). Returns true when this one blacklisted the IP.
      *
-     * @param string|null $step 'password' | 'ip' | '2fa'
+     * @param  string|null  $step  'password' | 'ip' | '2fa'
      */
     public static function strike(string $ip, string $reason = 'wrong sign-in', ?User $user = null, ?string $typed = null, string $step = 'password'): bool
     {

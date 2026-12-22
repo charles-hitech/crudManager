@@ -2,6 +2,8 @@
 
 namespace App\Support\Llm;
 
+use Illuminate\Http\Client\Response;
+
 /**
  * Result arrays shared by the providers. Messages are generic on purpose: the provider's own error text is never passed on.
  * `code` tells the chain what to do next: quota (free limit used up), auth (key refused), model (unknown model), down (anything else).
@@ -38,7 +40,7 @@ final class LlmResult
     }
 
     /** The provider's error message from a failed response: the key and token-like strings removed, one line, at most 220 characters. */
-    public static function detail(\Illuminate\Http\Client\Response $res, string $apiKey): string
+    public static function detail(Response $res, string $apiKey): string
     {
         $msg = $res->json('error.message') ?? $res->json('0.error.message') ?? $res->json('message') ?? (is_string($res->json('error')) ? $res->json('error') : null) ?? '';
         $msg = is_string($msg) ? $msg : '';

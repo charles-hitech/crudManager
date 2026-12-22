@@ -24,13 +24,13 @@ class DataStudioCreateTableTest extends TestCase
     {
         $u = User::query()->get()->first(fn ($x) => $x->canManageMaintenance());
         if (! $u) {
-            $this->markTestSkipped("No system super admin in the test database.");
+            $this->markTestSkipped('No system super admin in the test database.');
         }
-        $bad = $this->actingAs($u)->getJson("/settings/data-studio/check?title=Zz+Free+Title+9&slug=Bad+Slug!")->assertOk()->json();
-        $this->assertTrue($bad["title"]["ok"]);
-        $this->assertFalse($bad["slug"]["ok"]);
-        $ok = $this->actingAs($u)->getJson("/settings/data-studio/check?slug=zz-free-slug-9")->assertOk()->json();
-        $this->assertTrue($ok["slug"]["ok"]);
-        $this->assertArrayNotHasKey("title", $ok);
+        $bad = $this->actingAs($u)->getJson('/settings/data-studio/check?title=Zz+Free+Title+9&slug=Bad+Slug!')->assertOk()->json();
+        $this->assertTrue($bad['title']['ok']);
+        $this->assertFalse($bad['slug']['ok']);
+        $ok = $this->actingAs($u)->getJson('/settings/data-studio/check?slug=zz-free-slug-9')->assertOk()->json();
+        $this->assertTrue($ok['slug']['ok']);
+        $this->assertArrayNotHasKey('title', $ok);
     }
 }

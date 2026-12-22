@@ -2,8 +2,10 @@
 
 namespace Modules\Settings\Http\Controllers;
 
+use App\Console\Commands\MonitorBroadcast;
 use App\Http\Controllers\Controller;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Inertia\Inertia;
 use Modules\Settings\Models\AppSetting;
 use Modules\Settings\Services\SecurityStore;
@@ -58,7 +60,7 @@ class SystemMonitorController extends Controller
         $monitor['security_alerts'] = SecurityStore::alertCount(); // red badge on the Security tab, banner on every tab
 
         // Tell monitor:broadcast somebody is watching (each page load / auto reload renews it).
-        \Illuminate\Support\Facades\Cache::put(\App\Console\Commands\MonitorBroadcast::WATCH_KEY, 1, 330);
+        Cache::put(MonitorBroadcast::WATCH_KEY, 1, 330);
 
         // CPU / memory are fetched by the page after it renders (reading them can take seconds on some hosts).
         return Inertia::render("Settings::SystemMonitor/{$name}", $extra + [

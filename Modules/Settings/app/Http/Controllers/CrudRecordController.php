@@ -3,13 +3,14 @@
 namespace Modules\Settings\Http\Controllers;
 
 use App\Http\Controllers\Controller;
+use App\Support\Realtime;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
 use Modules\Core\Services\ActivityLogger;
 use Modules\MenuManagement\Services\MenuAccessService;
-use Modules\Settings\Services\DataScreenMenu;
 use Modules\Settings\Models\CrudWidget;
 use Modules\Settings\Services\CrudRuntime;
+use Modules\Settings\Services\DataScreenMenu;
 use Modules\Settings\Services\SchemaAudit;
 
 /** The screen a saved CRUD widget produces: list, add / edit, delete, bulk status. */
@@ -172,6 +173,6 @@ class CrudRecordController extends Controller
     private function audit(Request $request, CrudWidget $w, string $event, string $message, array $ctx = []): void
     {
         SchemaAudit::record($request, 'crud', $event, $message, ['widget' => $w->slug] + $ctx, ActivityLogger::INFO);
-        \App\Support\Realtime::tables(); // every audited action here is a write: refresh live row counts
+        Realtime::tables(); // every audited action here is a write: refresh live row counts
     }
 }

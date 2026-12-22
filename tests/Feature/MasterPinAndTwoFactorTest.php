@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Http\Middleware\RequireMasterPin;
+use App\Models\Role;
 use App\Models\User;
 use App\Support\Totp;
 use App\Support\TwoFactor;
@@ -280,7 +281,7 @@ class MasterPinAndTwoFactorTest extends TestCase
 
     public function test_a_super_admin_always_has_the_master_password(): void
     {
-        $role = new \App\Models\Role;
+        $role = new Role;
         $role->forceFill(['is_super' => true]);
         $user = $this->user(['can_use_master_pin' => false]);
         $user->setRelation('roleModel', $role);

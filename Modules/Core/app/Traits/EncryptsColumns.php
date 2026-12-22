@@ -30,6 +30,7 @@ trait EncryptsColumns
             }
         };
     }
+
     public function getAttributeFromArray($key)
     {
         $value = parent::getAttributeFromArray($key);

@@ -138,6 +138,7 @@ class DataProtectionController extends Controller
 
         return response()->json(['rows' => $out, 'revealed' => $reveal && $out !== []])->header('Cache-Control', 'no-store');
     }
+
     /** POST: scan the tables again now (the scan is cached for 10 minutes otherwise). */
     public function rescan(Request $request)
     {
@@ -161,6 +162,7 @@ class DataProtectionController extends Controller
                 $want[$table][] = $c;
             }
         }
+
         return $this->apply($request, $want);
     }
 

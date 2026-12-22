@@ -4,6 +4,8 @@ namespace Modules\Settings\Http\Controllers;
 
 use App\Http\Controllers\Controller;
 use App\Http\Middleware\RequireMasterPin;
+use App\Support\PushNotifier;
+use App\Support\Realtime;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
@@ -90,7 +92,7 @@ class MigrateController extends Controller
 
         // Done: disarm the button again (also after a failure, a re-run needs the password once more).
         UiMigrator::switchOff();
-        \App\Support\Realtime::locks();
+        Realtime::locks();
 
         Log::warning('UI migrate run by user #'.$request->user()->id.' ip '.$request->ip().' ('.($result['ok'] ? 'ok' : 'FAILED').'): '.implode(', ', $result['ran']));
 
@@ -107,10 +109,10 @@ class MigrateController extends Controller
             return $denied;
         }
         $on ? UiMigrator::unlock('migrations') : UiMigrator::lock('migrations');
-        \App\Support\Realtime::locks();
+        Realtime::locks();
         Log::warning('UI migrate switch '.($on ? 'ON' : 'OFF').' by user #'.$request->user()->id.' ip '.$request->ip());
         if ($on) {
-            \App\Support\PushNotifier::notify('system', null, 'Migrations unlocked', 'Unlocked by '.$request->user()->name.' for '.UiMigrator::onMinutes().' minutes.', '/settings/system-monitor/database');
+            PushNotifier::notify('system', null, 'Migrations unlocked', 'Unlocked by '.$request->user()->name.' for '.UiMigrator::onMinutes().' minutes.', '/settings/system-monitor/database');
         }
         SchemaAudit::record($request, SchemaAudit::MIGRATION, $on ? 'switch_on' : 'switch_off', 'Migrations '.($on ? 'unlocked for '.UiMigrator::onMinutes().' minutes' : 'locked'), ['until' => UiMigrator::state()['until']]);
 
@@ -133,10 +135,10 @@ class MigrateController extends Controller
         $label = ['migrations' => 'Migrations', 'tools' => 'Database tools'][$d['lock']];
         Log::warning("DB lock {$d['lock']} ".($on ? 'UNLOCKED' : 'LOCKED').' by user #'.$request->user()->id.' ip '.$request->ip());
         if ($on) {
-            \App\Support\PushNotifier::notify('system', null, "{$label} unlocked", 'Unlocked by '.$request->user()->name.' for '.UiMigrator::minutes($d['lock']).' minutes.', '/settings/system-monitor/database');
+            PushNotifier::notify('system', null, "{$label} unlocked", 'Unlocked by '.$request->user()->name.' for '.UiMigrator::minutes($d['lock']).' minutes.', '/settings/system-monitor/database');
         }
         SchemaAudit::record($request, SchemaAudit::MIGRATION, $on ? 'unlocked' : 'locked', "$label ".($on ? 'unlocked for '.UiMigrator::minutes($d['lock']).' minutes' : 'locked'), ['lock' => $d['lock'], 'until' => UiMigrator::state()['locks'][$d['lock']]['until']]);
-        \App\Support\Realtime::locks();
+        Realtime::locks();
 
         return response()->json(UiMigrator::state())->header('Cache-Control', 'no-store');
     }

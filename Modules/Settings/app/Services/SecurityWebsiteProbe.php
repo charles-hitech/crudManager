@@ -2,6 +2,7 @@
 
 namespace Modules\Settings\Services;
 
+use App\Http\Middleware\ValidateCsrfToken;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Pool;
 use Illuminate\Http\Client\Response;
@@ -107,7 +108,7 @@ final class SecurityWebsiteProbe
         // --- cookies
         foreach ((array) $home->toPsrResponse()->getHeader('Set-Cookie') as $c) {
             $name = trim(explode('=', $c, 2)[0]);
-            if ($name === '' || strcasecmp($name, 'XSRF-TOKEN') === 0 || strcasecmp($name, \App\Http\Middleware\ValidateCsrfToken::COOKIE) === 0) { // the XSRF cookie must be readable by the page script
+            if ($name === '' || strcasecmp($name, 'XSRF-TOKEN') === 0 || strcasecmp($name, ValidateCsrfToken::COOKIE) === 0) { // the XSRF cookie must be readable by the page script
                 continue;
             }
             if ($https && ! preg_match('/;\s*secure\b/i', $c)) {

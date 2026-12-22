@@ -99,7 +99,7 @@ class AnalyticsController extends Controller
         abort_unless($d['report'], 404, 'No data screen is added to Analytics.');
         $r = $d['report'];
 
-        return response()->streamDownload(function () use ($r, $d, $from, $to) {
+        return response()->streamDownload(function () use ($r, $from, $to) {
             $out = fopen('php://output', 'w');
             fputcsv($out, ['Screen', 'From', 'To', 'Section', 'Label', 'Value']);
             $head = [$r['title'], $from->toDateTimeString(), $to->toDateTimeString()];

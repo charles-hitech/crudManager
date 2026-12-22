@@ -3,6 +3,7 @@
 namespace Modules\Settings\Http\Controllers;
 
 use App\Support\Push\PushProviders;
+use App\Support\PushNotifier;
 use App\Support\PushSettings;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controller;
@@ -133,7 +134,7 @@ class PushDeviceController extends Controller
         $ok = 0;
         $errors = [];
         foreach ($devices as $d) {
-            $r = \App\Support\PushNotifier::sendNow($d, ['title' => 'Test notification', 'body' => 'Push notifications work on this device ('.($d->label ?: 'device').').', 'url' => '/', 'tag' => 'test']);
+            $r = PushNotifier::sendNow($d, ['title' => 'Test notification', 'body' => 'Push notifications work on this device ('.($d->label ?: 'device').').', 'url' => '/', 'tag' => 'test']);
             $r['ok'] ? $ok++ : $errors[] = ($d->label ?: 'Device').': '.($r['error'] ?: 'not delivered');
         }
         if ($devices->isEmpty()) {

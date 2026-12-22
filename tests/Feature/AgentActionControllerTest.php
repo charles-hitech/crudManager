@@ -8,10 +8,12 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\RateLimiter;
 use Mockery;
 use Modules\Core\Services\ActivityLogger;
+use Modules\Core\Services\ModeManager;
+use Modules\Core\Support\CompanyDB;
 use Modules\Dashboard\Http\Controllers\AgentActionController;
-use Modules\Dashboard\Support\AgentActions;
 use Modules\MenuManagement\Services\MenuAccessService;
 use Modules\Settings\Models\AppSetting;
+use Symfony\Component\HttpKernel\Exception\HttpException;
 use Tests\TestCase;
 
 /** propose / confirm called directly (no database): permissions, token rules and the PIN gate. */
@@ -65,21 +67,21 @@ class AgentActionControllerTest extends TestCase
     private function proposal(array $over = []): void
     {
         Cache::put('agent.action.'.self::TOKEN, $over + [
-            'user' => 7, 'company' => \Modules\Core\Support\CompanyDB::id() ?? 0,
-            'mode' => app(\Modules\Core\Services\ModeManager::class)->getActiveMode(),
+            'user' => 7, 'company' => CompanyDB::id() ?? 0,
+            'mode' => app(ModeManager::class)->getActiveMode(),
             'id' => 'cron.toggle', 'params' => ['key' => 'x', 'label' => 'X', 'on' => false],
         ], 120);
     }
 
     private function confirm(Request $r)
     {
-        return app(AgentActionController::class)->confirm($r, app(\Modules\Core\Services\ModeManager::class));
+        return app(AgentActionController::class)->confirm($r, app(ModeManager::class));
     }
 
     public function test_a_phrase_that_is_not_an_action_is_left_to_the_normal_agent(): void
     {
         $this->access(true, true);
-        $res = app(AgentActionController::class)->propose($this->req(['phrase' => 'what is the weather today'], $this->user()), app(\Modules\Core\Services\ModeManager::class));
+        $res = app(AgentActionController::class)->propose($this->req(['phrase' => 'what is the weather today'], $this->user()), app(ModeManager::class));
         $this->assertSame('none', $res->getData(true)['kind']);
     }
 
@@ -88,7 +90,7 @@ class AgentActionControllerTest extends TestCase
         $this->access(true, false);
         Cache::forever('app_settings.all.'.AppSetting::companyId(), []);
         AppSetting::flushMemo();
-        $res = app(AgentActionController::class)->propose($this->req(['phrase' => 'turn off orders pull cron'], $this->user()), app(\Modules\Core\Services\ModeManager::class));
+        $res = app(AgentActionController::class)->propose($this->req(['phrase' => 'turn off orders pull cron'], $this->user()), app(ModeManager::class));
         $d = $res->getData(true);
         // either no cron job is named "orders pull" here (not an action) or it is refused: it must never be a proposal
         $this->assertNotSame('confirm', $d['kind']);
@@ -166,7 +168,7 @@ class AgentActionControllerTest extends TestCase
     {
         Cache::forever('app_settings.all.'.AppSetting::companyId(), ['voice_agent_enabled' => '0']);
         AppSetting::flushMemo();
-        $this->expectException(\Symfony\Component\HttpKernel\Exception\HttpException::class);
+        $this->expectException(HttpException::class);
         try {
             $this->confirm($this->req(['token' => self::TOKEN], $this->user()));
         } finally {

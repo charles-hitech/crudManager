@@ -5,6 +5,7 @@ namespace Modules\UserManagement\Http\Controllers;
 use App\Http\Controllers\Controller;
 use App\Models\Role;
 use App\Models\User;
+use App\Support\OpsAlerts;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -98,7 +99,7 @@ class RoleController extends Controller
             $this->syncPermissions($slug, $data['permissions'] ?? []);
         });
 
-        \App\Support\OpsAlerts::accessChanged("Role \"{$data['name']}\" created", (string) Auth::user()->username, 'role');
+        OpsAlerts::accessChanged("Role \"{$data['name']}\" created", (string) Auth::user()->username, 'role');
         app(ActivityLogger::class)->info("Role \"{$data['name']}\" created", 'role', ['slug' => $slug, 'by' => Auth::user()->username]);
 
         return redirect('/roles')->with('flash_message', 'Role created successfully.')->with('flash_type', 'success');
@@ -145,7 +146,7 @@ class RoleController extends Controller
             }
         });
 
-        \App\Support\OpsAlerts::accessChanged("Role \"{$oldName}\" updated", (string) Auth::user()->username, 'role');
+        OpsAlerts::accessChanged("Role \"{$oldName}\" updated", (string) Auth::user()->username, 'role');
         app(ActivityLogger::class)->info("Role \"{$oldName}\" updated", 'role', ['slug' => $role->slug, 'by' => Auth::user()->username]);
 
         return redirect('/roles')->with('flash_message', 'Role updated successfully.')->with('flash_type', 'success');
@@ -172,7 +173,7 @@ class RoleController extends Controller
         $role->is_active = ! $role->is_active;
         $role->save();
         $state = $role->is_active ? 'activated' : 'deactivated';
-        \App\Support\OpsAlerts::accessChanged("Role \"{$role->name}\" {$state}", (string) Auth::user()->username, 'role');
+        OpsAlerts::accessChanged("Role \"{$role->name}\" {$state}", (string) Auth::user()->username, 'role');
         app(ActivityLogger::class)->info("Role \"{$role->name}\" {$state}", 'role', ['slug' => $role->slug, 'by' => Auth::user()->username]);
 
         return redirect('/roles')->with('flash_message', 'Role "'.$role->name.'" is now '.($role->is_active ? 'active' : 'inactive').'.')->with('flash_type', 'success');
@@ -203,7 +204,7 @@ class RoleController extends Controller
             $role->delete();
         });
 
-        \App\Support\OpsAlerts::accessChanged("Role \"{$role->name}\" deleted", (string) Auth::user()->username, 'role');
+        OpsAlerts::accessChanged("Role \"{$role->name}\" deleted", (string) Auth::user()->username, 'role');
         app(ActivityLogger::class)->info("Role \"{$role->name}\" deleted", 'role', ['slug' => $role->slug, 'by' => Auth::user()->username]);
 
         return redirect('/roles')->with('flash_message', 'Role deleted. It can be restored from "Show deleted".')->with('flash_type', 'success');
@@ -221,7 +222,7 @@ class RoleController extends Controller
         }
 
         $role->restore();
-        \App\Support\OpsAlerts::accessChanged("Role \"{$role->name}\" restored", (string) Auth::user()->username, 'role');
+        OpsAlerts::accessChanged("Role \"{$role->name}\" restored", (string) Auth::user()->username, 'role');
         app(ActivityLogger::class)->info("Role \"{$role->name}\" restored", 'role', ['slug' => $role->slug, 'by' => Auth::user()->username]);
 
         return redirect('/roles')->with('flash_message', 'Role restored.')->with('flash_type', 'success');

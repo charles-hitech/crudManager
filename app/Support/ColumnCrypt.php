@@ -265,6 +265,7 @@ final class ColumnCrypt
         }
         self::forgetColumns();
     }
+
     /** Forget the "does this column exist" answers (after the schema was changed). */
     public static function forgetColumns(): void
     {

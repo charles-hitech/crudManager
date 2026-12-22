@@ -2,6 +2,7 @@
 
 namespace Modules\Settings\Services;
 
+use App\Support\ColumnCrypt;
 use Illuminate\Validation\ValidationException;
 
 /**
@@ -75,7 +76,6 @@ class CrudSchemaMapper
     public const STATUS_PRESETS = [
         'active' => [['active', 'Active', 'success'], ['inactive', 'Inactive', 'secondary']],
     ];
-
 
     /** @param array<string,array> $columns SchemaInspector::table()['columns'] */
     public static function defaultConfig(string $table, array $columns, array $indexes = [], array $refs = []): array
@@ -493,14 +493,14 @@ class CrudSchemaMapper
      * "Show this screen in Analytics": which columns the report tracks. Every column must be one of the screen's own
      * (already sanitised) columns of a fitting type, and never an encrypted one. Bad picks are dropped quietly.
      *
-     * @param  list<array>  $cols    the sanitised config columns
+     * @param  list<array>  $cols  the sanitised config columns
      * @return array{enabled:bool,label:string,date:string,group:list<string>,sum:list<string>,filters:list<string>,columns:list<string>}
      */
     public static function sanitizeAnalytics(array $in, array $cols, ?array $status, string $table): array
     {
         $byName = [];
         foreach ($cols as $c) {
-            if (! \App\Support\ColumnCrypt::isEncrypted($table, $c['name'])) {
+            if (! ColumnCrypt::isEncrypted($table, $c['name'])) {
                 $byName[$c['name']] = $c['field_type'] ?? 'text';
             }
         }
@@ -534,6 +534,7 @@ class CrudSchemaMapper
     }
 
     public const COUNT_COLORS = ['primary', 'secondary', 'success', 'danger', 'warning', 'info', 'dark'];
+
     /** Width of the count cards on the list: compact, medium, wide, or fill (equal cards across the whole row). */
     public const COUNT_SIZES = ['compact', 'medium', 'wide', 'fill'];
 

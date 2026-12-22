@@ -3,6 +3,7 @@
 namespace Modules\Dashboard\Http\Controllers;
 
 use App\Http\Controllers\Controller;
+use App\Models\User;
 use Inertia\Inertia;
 use Modules\Company\Services\CurrentCompany;
 use Modules\Core\Services\ModeManager;
@@ -51,7 +52,7 @@ class DashboardController extends Controller
             $company = app(CurrentCompany::class);
             if ($on('users_total')) {
                 $current = $company->hasContext() ? $company->current() : null;
-                $out['users'] = $current ? (int) $current->users()->count() : (int) \App\Models\User::query()->count();
+                $out['users'] = $current ? (int) $current->users()->count() : (int) User::query()->count();
             }
             if ($on('companies_total')) {
                 $out['companies'] = $company->allowed()->count();

@@ -7,11 +7,12 @@ use App\Models\LoginSecurityEvent;
 use App\Support\LoginBlocklist;
 use App\Support\LoginPolicy;
 use App\Support\LoginSecurityLog;
-use Modules\Core\Services\ActivityLogger;
-use Modules\Settings\Models\AppSetting;
+use App\Support\LoginTrust;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
 use Inertia\Inertia;
+use Modules\Core\Services\ActivityLogger;
+use Modules\Settings\Models\AppSetting;
 
 /** Login Security menu (super admin only, menu key "login-security"): attempts, locks, blacklist, block / unblock history. */
 class LoginSecurityController extends Controller
@@ -61,7 +62,7 @@ class LoginSecurityController extends Controller
         return Inertia::render('Settings::LoginSecurity/Index', [
             'events' => $events,
             'blocked' => LoginBlocklist::blocked(),
-            'trusted' => \App\Support\LoginTrust::all(),
+            'trusted' => LoginTrust::all(),
             'stats' => $this->stats(),
             'policy' => LoginPolicy::all(),
             'labels' => array_map(fn ($v) => ['label' => $v[0], 'tone' => $v[1]], LoginSecurityLog::EVENTS),

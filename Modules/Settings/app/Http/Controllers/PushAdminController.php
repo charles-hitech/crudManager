@@ -3,6 +3,9 @@
 namespace Modules\Settings\Http\Controllers;
 
 use App\Http\Middleware\RequireMasterPin;
+use App\Jobs\SendPushJob;
+use App\Models\User;
+use App\Support\Push\FcmProvider;
 use App\Support\Push\PushProviders;
 use App\Support\PushNotifier;
 use App\Support\PushSettings;
@@ -12,6 +15,7 @@ use Illuminate\Routing\Controller;
 use Illuminate\Support\Facades\Gate;
 use Inertia\Inertia;
 use Modules\Core\Services\ActivityLogger;
+use Modules\Settings\Models\AppNotification;
 use Modules\Settings\Models\PushBroadcast;
 use Modules\Settings\Models\PushDevice;
 use Modules\Settings\Services\SchemaAudit;
@@ -201,7 +205,7 @@ class PushAdminController extends Controller
     /** "Check connection": asks Google for an access token and runs a validate-only send. Sends nothing to any device. */
     public function checkFcm()
     {
-        $r = (new \App\Support\Push\FcmProvider)->check();
+        $r = (new FcmProvider)->check();
 
         return response()->json($r, $r['ok'] ? 200 : 422);
     }
@@ -228,11 +232,11 @@ class PushAdminController extends Controller
         ]);
         $fail = fn (string $m) => response()->json(['ok' => false, 'message' => $m], 422);
 
-        $fcm = new \App\Support\Push\FcmProvider;
+        $fcm = new FcmProvider;
         if (PushSettings::provider() !== 'fcm' || ! $fcm->isConfigured()) {
             return $fail('Select Google FCM as the active service (and save its setup) before adding a device token.');
         }
-        $user = \App\Models\User::query()->where('is_active', true)->find($data['user_id']);
+        $user = User::query()->where('is_active', true)->find($data['user_id']);
         if (! $user) {
             return $fail('Choose an active user.');
         }
@@ -286,7 +290,7 @@ class PushAdminController extends Controller
         $errors = [];
         $lv = $data['level'] ?? null;
         foreach ($devices as $d) {
-            $r = \App\Support\PushNotifier::sendNow($d, ['title' => 'Test notification'.($lv ? ' ('.$lv.')' : ''), 'body' => 'Push notifications work on this device ('.($d->label ?: 'device').').', 'url' => '/settings/push', 'tag' => 'test'] + ($lv ? ['level' => $lv, 'sound' => PushSettings::soundForLevel($lv)] : []));
+            $r = PushNotifier::sendNow($d, ['title' => 'Test notification'.($lv ? ' ('.$lv.')' : ''), 'body' => 'Push notifications work on this device ('.($d->label ?: 'device').').', 'url' => '/settings/push', 'tag' => 'test'] + ($lv ? ['level' => $lv, 'sound' => PushSettings::soundForLevel($lv)] : []));
             $r['ok'] ? $ok++ : $errors[] = ($d->label ?: 'Device').': '.($r['error'] ?: 'not delivered');
         }
         SchemaAudit::record($request, self::CATEGORY, 'test_sent', "Push test sent to {$devices->count()} device(s): {$ok} delivered", ['delivered' => $ok, 'failed' => count($errors)], ActivityLogger::INFO);
@@ -327,13 +331,13 @@ class PushAdminController extends Controller
             return response()->json(['ok' => false, 'message' => 'Choose at least one user.'], 422);
         }
 
-        $users = \App\Models\User::query()->where('is_active', true)
+        $users = User::query()->where('is_active', true)
             ->when($data['audience'] === 'roles', fn ($q) => $q->whereIn('role', $data['roles']))
             ->when($data['audience'] === 'users', fn ($q) => $q->whereIn('id', $data['user_ids']))
             ->pluck('id');
         $devices = PushDevice::query()->where('provider', $provider->key())->whereIn('user_id', $users)->get();
         try {
-            \Modules\Settings\Models\AppNotification::addFor($users, 'custom', trim($data['title']), trim($data['body']), trim((string) ($data['url'] ?? '')) ?: '/');
+            AppNotification::addFor($users, 'custom', trim($data['title']), trim($data['body']), trim((string) ($data['url'] ?? '')) ?: '/');
         } catch (\Throwable $e) {
             report($e); // the bell inbox is optional: the push to devices below must still go out
         }
@@ -348,13 +352,13 @@ class PushAdminController extends Controller
         $errors = [];
         if ($devices->count() <= 25) {
             foreach ($devices as $d) {
-                $r = \App\Support\PushNotifier::sendNow($d, $message);
+                $r = PushNotifier::sendNow($d, $message);
                 $r['ok'] ? $ok++ : $errors[] = ($d->label ?: 'Device').': '.($r['error'] ?: 'not delivered');
             }
             $text = $errors === [] ? "Sent to {$ok} device(s)." : "Delivered {$ok}, failed ".count($errors).': '.implode(' | ', $errors);
         } else {
             foreach ($devices as $d) {
-                \App\Jobs\SendPushJob::dispatch($d->id, $message);
+                SendPushJob::dispatch($d->id, $message);
             }
             $text = "Queued for {$devices->count()} devices. They go out as the queue worker runs.";
         }
@@ -397,7 +401,7 @@ class PushAdminController extends Controller
             $ids = array_merge($ids, (array) $r->user_ids);
         }
         $roles = $slugs ? collect(PushSettings::allRoles())->whereIn('slug', array_unique($slugs))->mapWithKeys(fn ($r) => [$r['slug'] => $r['name'].' · '.$r['company']])->all() : [];
-        $users = $ids ? \App\Models\User::query()->whereIn('id', array_unique($ids))->pluck('name', 'id')->all() : [];
+        $users = $ids ? User::query()->whereIn('id', array_unique($ids))->pluck('name', 'id')->all() : [];
 
         return ['roles' => $roles, 'users' => $users];
     }

@@ -4,11 +4,14 @@ namespace App\Support;
 
 use App\Models\User;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cookie;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
+use Modules\Core\Services\ActivityLogger;
 use Modules\Settings\Models\AppNotification;
+use Modules\Settings\Models\AppSetting;
 
 /**
  * "Was this you?" for sign-ins from a device or network the user has not used before (like Google).
@@ -88,7 +91,7 @@ class LoginDevices
             AppNotification::addFor([$user->id], 'new_login', 'New sign-in to your account', "{$what} signed in. If this was not you, secure your account.", '/profile#security');
 
             $to = array_filter([(string) $user->email], fn ($m) => filter_var($m, FILTER_VALIDATE_EMAIL));
-            if ($to && \Modules\Settings\Models\AppSetting::get('mail_host', '') !== '') {
+            if ($to && AppSetting::get('mail_host', '') !== '') {
                 CronAlerts::send(array_values($to), 'New sign-in to your account', "Hello {$user->name},\n\nYour account was just signed in to from a new device or network:\n\n  {$what}\n  ".now()->format('d M Y H:i')."\n\nIf this was you, you can ignore this message.\nIf it was NOT you, change your password now: ".url('/profile#password')."\n");
             }
         } catch (\Throwable $e) {
@@ -108,7 +111,7 @@ class LoginDevices
                 ->when($hash !== null, fn ($q) => $q->where('device_hash', '!=', $hash))
                 ->where('created_at', '>', now()->subDays(14))->orderByDesc('id')->first();
 
-            return $e ? ['id' => (int) $e->id, 'label' => $e->label, 'ip' => $e->ip, 'at' => \Illuminate\Support\Carbon::parse($e->created_at)->format('d M Y H:i')] : null;
+            return $e ? ['id' => (int) $e->id, 'label' => $e->label, 'ip' => $e->ip, 'at' => Carbon::parse($e->created_at)->format('d M Y H:i')] : null;
         } catch (\Throwable) {
             return null;
         }
@@ -144,7 +147,7 @@ class LoginDevices
         DB::table('user_login_events')->where('id', $eventId)->update(['status' => 'denied']);
         self::endOtherSessions($request, $user);
         try {
-            app(\Modules\Core\Services\ActivityLogger::class)->warning("\"{$user->username}\" reported an unauthorized sign-in ({$e->label}, IP {$e->ip})", 'auth');
+            app(ActivityLogger::class)->warning("\"{$user->username}\" reported an unauthorized sign-in ({$e->label}, IP {$e->ip})", 'auth');
             PushNotifier::notify('login_failed', null, 'Account reported an unauthorized sign-in', "\"{$user->username}\": {$e->label}, IP {$e->ip}.", '/logs?category=auth');
         } catch (\Throwable $ex) {
             report($ex);
@@ -178,7 +181,7 @@ class LoginDevices
                 ->map(fn ($e) => [
                     'id' => (int) $e->id, 'label' => $e->label ?: 'Unknown device', 'ip' => $e->ip, 'status' => $e->status,
                     'new' => (bool) ($e->is_new_device || $e->is_new_ip),
-                    'at' => \Illuminate\Support\Carbon::parse($e->created_at)->format('d M Y H:i'),
+                    'at' => Carbon::parse($e->created_at)->format('d M Y H:i'),
                     'this_device' => $hash !== null && $e->device_hash === $hash,
                 ])->all();
         } catch (\Throwable) {

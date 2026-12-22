@@ -30,6 +30,7 @@ class QrCodeTest extends TestCase
             $this->assertSame($fingerprint, sha1($bits));
         }
     }
+
     public function test_otpauth_url_and_svg_shape(): void
     {
         $url = 'otpauth://totp/My%20App:user%40example.com?secret=ABCDEFGHIJKLMNOPQRSTUVWXYZ234567&issuer=My%20App&algorithm=SHA1&digits=6&period=30';

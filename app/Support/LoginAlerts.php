@@ -4,6 +4,7 @@ namespace App\Support;
 
 use App\Models\User;
 use Illuminate\Support\Facades\Cache;
+use Modules\Core\Services\ActivityLogger;
 
 /**
  * Push / bell alerts for sign-in trouble (Settings > Notifications: "Failed / unauthorized sign-in" and "Login locked").
@@ -38,8 +39,8 @@ final class LoginAlerts
     }
 
     /**
-     * @param 'password'|'ip'|'2fa' $step
-     * @param string|null $typed what was typed in the username box (only used, masked, when the user does not exist)
+     * @param  'password'|'ip'|'2fa'  $step
+     * @param  string|null  $typed  what was typed in the username box (only used, masked, when the user does not exist)
      */
     public static function failed(string $ip, ?User $user, string $step, ?string $typed = null): void
     {
@@ -50,7 +51,7 @@ final class LoginAlerts
             try {
                 $who = $user ? ' for "'.$user->username.'"' : ($masked ? ' "'.$masked.'"' : '');
                 $msg = $step === '2fa' ? "Login failed: wrong two-factor code{$who} from IP {$ip}" : ($user ? "Login failed: wrong password{$who} from IP {$ip}" : "Login failed: unknown user{$who} from IP {$ip}");
-                app(\Modules\Core\Services\ActivityLogger::class)->warning($msg, 'auth', $user ? null : ['unknown' => true, 'ua' => mb_substr((string) request()->userAgent(), 0, 120)]);
+                app(ActivityLogger::class)->warning($msg, 'auth', $user ? null : ['unknown' => true, 'ua' => mb_substr((string) request()->userAgent(), 0, 120)]);
             } catch (\Throwable) {
             }
         }

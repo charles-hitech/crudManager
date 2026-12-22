@@ -7,6 +7,7 @@ use App\Models\User;
 use App\Support\AttemptLimiter;
 use App\Support\LoginAlerts;
 use App\Support\LoginBlocklist;
+use App\Support\LoginDevices;
 use App\Support\LoginThrottle;
 use App\Support\TwoFactor;
 use Illuminate\Http\Request;
@@ -16,6 +17,7 @@ use Illuminate\Support\Facades\Hash;
 use Inertia\Inertia;
 use Modules\Company\Models\Company;
 use Modules\Core\Services\ActivityLogger;
+use Modules\Settings\Models\AppSetting;
 
 /**
  * Replicates the legacy login.php / login-post.php / logout.php flow:
@@ -35,7 +37,7 @@ class AuthController extends Controller
         // A refresh while locked keeps the Sign in button disabled with the time that is left.
         return Inertia::render('Auth::Login', [
             'lockSeconds' => LoginThrottle::remaining((string) $request->ip()),
-            'rememberDays' => \Modules\Settings\Models\AppSetting::rememberDays(),
+            'rememberDays' => AppSetting::rememberDays(),
         ]);
     }
 
@@ -125,7 +127,6 @@ class AuthController extends Controller
     /** Session key that holds the user who passed the password step but still owes the two-factor code. */
     private const PENDING_KEY = 'two_factor_pending';
 
-
     private const PENDING_MINUTES = 5;
 
     /** The user waiting for their two-factor code, or null (nothing pending, expired, or the account is no longer allowed in). */
@@ -203,14 +204,14 @@ class AuthController extends Controller
     {
         // "Remember me": Laravel's recaller cookie (backed by users.remember_token), kept for the number of days set in
         // Settings > General (default 30; Laravel's own default would be 400 days).
-        Auth::guard()->setRememberDuration(60 * 24 * \Modules\Settings\Models\AppSetting::rememberDays());
+        Auth::guard()->setRememberDuration(60 * 24 * AppSetting::rememberDays());
         Auth::login($user, $remember);
         $request->session()->regenerate();
         // Quiet + no timestamp bump, so "Updated" on the user details only reflects real edits.
         $user->timestamps = false;
         $user->forceFill(['last_login_at' => now()])->saveQuietly();
         $user->timestamps = true;
-        \App\Support\LoginDevices::record($request, $user); // new device / network => alert (never throws)
+        LoginDevices::record($request, $user); // new device / network => alert (never throws)
 
         return redirect()->intended('/');
     }

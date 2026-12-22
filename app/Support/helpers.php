@@ -1,5 +1,7 @@
 <?php
 
+use App\Support\Modules\ModuleRegistry;
+
 if (! function_exists('module_path')) {
     /** Absolute path inside Modules/<Name>/ (e.g. module_path('Core', 'database/migrations')). */
     function module_path(string $name, string $path = ''): string
@@ -12,6 +14,6 @@ if (! function_exists('module_enabled')) {
     /** True when Modules/<Name> exists and is enabled in modules_statuses.json. */
     function module_enabled(string $name): bool
     {
-        return app(\App\Support\Modules\ModuleRegistry::class)->isEnabled($name);
+        return app(ModuleRegistry::class)->isEnabled($name);
     }
 }

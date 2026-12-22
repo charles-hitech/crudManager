@@ -8,6 +8,7 @@ use App\Models\User;
 use App\Support\AttemptLimiter;
 use App\Support\Avatar;
 use App\Support\IpWhitelist;
+use App\Support\LoginDevices;
 use App\Support\TwoFactor;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -17,6 +18,7 @@ use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Modules\Core\Services\ActivityLogger;
+use Modules\Settings\Models\AppSetting;
 
 /**
  * "My Profile": own name/email, photo, login password, master password (PIN), two-factor login and delete account.
@@ -39,7 +41,7 @@ class ProfileController extends Controller
                 'last_login_at' => $me->last_login_at ? $me->last_login_at->format('d M Y H:i') : null,
             ],
             'hasMasterPin' => $me->hasMasterPin(),
-            'canUseMasterPin' => $me->canUseMasterPin() && (\Modules\Settings\Models\AppSetting::ruleOn('allow_master_pin') || $me->hasMasterPin()),
+            'canUseMasterPin' => $me->canUseMasterPin() && (AppSetting::ruleOn('allow_master_pin') || $me->hasMasterPin()),
             'twoFactor' => [
                 'enabled' => $me->hasTwoFactor(),
                 // A secret was generated but not confirmed yet (setup in progress).
@@ -51,9 +53,9 @@ class ProfileController extends Controller
                 // Seconds the setup code box stays locked after 5 wrong codes (0 = not locked).
                 'lockSeconds' => AttemptLimiter::remaining(self::setupKey($me)),
             ],
-            'recentLogins' => \App\Support\LoginDevices::recent($request, $me),
+            'recentLogins' => LoginDevices::recent($request, $me),
             // Super admins: their own sign-in IP whitelist (with the IP they are on now, so they cannot lock themselves out).
-            'ipWhitelist' => $me->isSuperAdmin() && (\Modules\Settings\Models\AppSetting::ruleOn('allow_ip_restriction') || $me->hasIpRestriction()) ? ['ips' => $me->allowedIpList(), 'myIp' => request()->ip()] : null,
+            'ipWhitelist' => $me->isSuperAdmin() && (AppSetting::ruleOn('allow_ip_restriction') || $me->hasIpRestriction()) ? ['ips' => $me->allowedIpList(), 'myIp' => request()->ip()] : null,
             // Super/system users cannot delete themselves from here.
             'canDelete' => ! $me->isSystemUser(),
         ]);
@@ -147,7 +149,7 @@ class ProfileController extends Controller
     {
         $me = $this->confirmPassword($request);
         abort_unless($me->canUseMasterPin(), 403, 'Master password is not enabled for your account.');
-        abort_unless(\Modules\Settings\Models\AppSetting::ruleOn('allow_master_pin') || $me->hasMasterPin(), 403, 'Master password is turned off for this company.');
+        abort_unless(AppSetting::ruleOn('allow_master_pin') || $me->hasMasterPin(), 403, 'Master password is turned off for this company.');
         $data = $request->validate([
             'pin' => ['required', 'digits:4', 'confirmed'],
         ], ['pin.digits' => 'The master password must be exactly 4 digits.', 'pin.confirmed' => 'The two master passwords do not match.']);
@@ -245,7 +247,7 @@ class ProfileController extends Controller
     {
         $me = $this->confirmPassword($request);
         abort_unless($me->isSuperAdmin(), 403);
-        abort_unless(\Modules\Settings\Models\AppSetting::ruleOn('allow_ip_restriction') || $me->hasIpRestriction(), 403, 'Sign-in IP restriction is turned off for this company.');
+        abort_unless(AppSetting::ruleOn('allow_ip_restriction') || $me->hasIpRestriction(), 403, 'Sign-in IP restriction is turned off for this company.');
 
         $list = IpWhitelist::parse($request->input('allowed_ips'));
         if (count($list) > IpWhitelist::MAX_ENTRIES) {
@@ -331,7 +333,7 @@ class ProfileController extends Controller
     public function loginAlertConfirm(Request $request)
     {
         $request->validate(['id' => ['required', 'integer']]);
-        \App\Support\LoginDevices::confirm($request, Auth::user(), (int) $request->input('id'));
+        LoginDevices::confirm($request, Auth::user(), (int) $request->input('id'));
 
         return back()->with('flash_message', 'Thanks, noted.')->with('flash_type', 'success');
     }
@@ -340,7 +342,7 @@ class ProfileController extends Controller
     public function loginAlertDeny(Request $request)
     {
         $request->validate(['id' => ['required', 'integer']]);
-        if (! \App\Support\LoginDevices::deny($request, Auth::user(), (int) $request->input('id'))) {
+        if (! LoginDevices::deny($request, Auth::user(), (int) $request->input('id'))) {
             return back();
         }
 
@@ -351,7 +353,7 @@ class ProfileController extends Controller
     public function signOutOthers(Request $request)
     {
         $me = $this->confirmPassword($request);
-        \App\Support\LoginDevices::endOtherSessions($request, $me);
+        LoginDevices::endOtherSessions($request, $me);
 
         return $this->done('All other devices were signed out.');
     }

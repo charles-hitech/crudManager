@@ -2,8 +2,10 @@
 
 namespace Modules\Settings\Models;
 
+use App\Support\Realtime;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Support\Facades\Cache;
 use Modules\Core\Traits\UsesCentralConnection;
 
 /** One entry in a user's bell inbox. */
@@ -26,7 +28,7 @@ class AppNotification extends Model
     /** Keep the table small: drop entries older than 30 days (at most once an hour). */
     public static function prune(): void
     {
-        if (\Illuminate\Support\Facades\Cache::add('inbox.pruned', 1, 3600)) {
+        if (Cache::add('inbox.pruned', 1, 3600)) {
             static::withTrashed()->where('created_at', '<', now()->subDays(30))->forceDelete();
         }
     }
@@ -41,7 +43,7 @@ class AppNotification extends Model
         if ($rows) {
             static::query()->insert($rows);
             static::prune();
-            \App\Support\Realtime::notification(array_column($rows, 'user_id')); // the bell updates at once (never throws)
+            Realtime::notification(array_column($rows, 'user_id')); // the bell updates at once (never throws)
         }
 
         return count($rows);

@@ -46,8 +46,8 @@ PHP;
         $src = "<?php\nclass A { function a(\$request) {\n DB::table('t')->whereRaw('name = ?', [\$request->name])->get();\n \$v = \$request->validate(['a' => 'required']);\n} }\n";
         $this->assertSame([], SecurityCodeAudit::scan('app/A.php', $src));
         // request->query() is not PDO; a function named dump() is not a debug call; a config key name is not a password
-        $this->assertSame([], SecurityCodeAudit::scan("app/B.php", "<?php\n\$v = \$request->query(\$k, '');\npublic static function dump(\$x) {}\n\$f = ['password' => 'backup_remote_key'];\n"));
-        $this->assertSame(["sqli_pdo"], $this->rules(SecurityCodeAudit::scan("app/C.php", "<?php\n\$pdo->exec(\"DROP TABLE \".\$t);\n")));
+        $this->assertSame([], SecurityCodeAudit::scan('app/B.php', "<?php\n\$v = \$request->query(\$k, '');\npublic static function dump(\$x) {}\n\$f = ['password' => 'backup_remote_key'];\n"));
+        $this->assertSame(['sqli_pdo'], $this->rules(SecurityCodeAudit::scan('app/C.php', "<?php\n\$pdo->exec(\"DROP TABLE \".\$t);\n")));
     }
 
     public function test_code_audit_vue_blade_and_comments(): void

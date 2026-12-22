@@ -190,7 +190,7 @@ class VoiceController extends Controller
         abort_unless($request->user()?->isSuperAdmin(), 403);
         $mode = $modeManager->getActiveMode();
 
-        return response()->json($this->cached($request, 'security', $mode, fn () => (new AdminReport())->security() + ['mode' => $mode]));
+        return response()->json($this->cached($request, 'security', $mode, fn () => (new AdminReport)->security() + ['mode' => $mode]));
     }
 
     /** Database changes made from the UI in a period (default last 24 hours). Super admin only. Filters: range, from, to. */
@@ -203,7 +203,7 @@ class VoiceController extends Controller
         return response()->json($this->cached($request, 'database', $mode, function () use ($request, $mode) {
             [$range, $from, $to] = AnalyticsQuery::window($request, '24h');
 
-            return (new AdminReport())->database($from, $to, AnalyticsQuery::label($range, $from, $to)) + ['mode' => $mode];
+            return (new AdminReport)->database($from, $to, AnalyticsQuery::label($range, $from, $to)) + ['mode' => $mode];
         }));
     }
 
@@ -214,7 +214,7 @@ class VoiceController extends Controller
         abort_unless($request->user()?->isSuperAdmin(), 403);
         $mode = $modeManager->getActiveMode();
 
-        return response()->json($this->cached($request, 'protection', $mode, fn () => (new AdminReport())->protection() + ['mode' => $mode]));
+        return response()->json($this->cached($request, 'protection', $mode, fn () => (new AdminReport)->protection() + ['mode' => $mode]));
     }
 
     /** Unauthorized actions, sign-in attacks and file / server findings in a period (default last 7 days). Super admin only. */
@@ -227,7 +227,7 @@ class VoiceController extends Controller
         return response()->json($this->cached($request, 'attacks', $mode, function () use ($request, $mode) {
             [$range, $from, $to] = AnalyticsQuery::window($request, '7d');
 
-            return (new AdminReport())->attacks($from, $to, AnalyticsQuery::label($range, $from, $to)) + ['mode' => $mode];
+            return (new AdminReport)->attacks($from, $to, AnalyticsQuery::label($range, $from, $to)) + ['mode' => $mode];
         }));
     }
 
@@ -238,7 +238,7 @@ class VoiceController extends Controller
         abort_unless($request->user()?->isSuperAdmin(), 403);
         $mode = $modeManager->getActiveMode();
 
-        return response()->json($this->cached($request, 'monitor', $mode, fn () => (new AdminReport())->monitor() + ['mode' => $mode]));
+        return response()->json($this->cached($request, 'monitor', $mode, fn () => (new AdminReport)->monitor() + ['mode' => $mode]));
     }
 
     /** How a setting or main process works (steps, where to change it) plus its current state. Filter: topic. */
@@ -252,7 +252,7 @@ class VoiceController extends Controller
         // The cache key is the resolved topic (not the free text), so different phrasings share one entry.
         $request->query->replace(['topic' => $topic]);
 
-        return response()->json($this->cached($request, 'guide', $mode, fn () => (new AgentGuide())->build($topic) + ['mode' => $mode]));
+        return response()->json($this->cached($request, 'guide', $mode, fn () => (new AgentGuide)->build($topic) + ['mode' => $mode]));
     }
 
     /** Analytics summary for the agent to speak: same numbers as the Analytics Report page. */

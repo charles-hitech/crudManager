@@ -60,7 +60,7 @@ final class FcmProvider implements PushProvider
             'data' => array_map('strval', Arr::only($message, ['title', 'body', 'url', 'tag', 'sound', 'sound_url', 'level'])),
             'webpush' => ['headers' => ['TTL' => '3600', 'Urgency' => 'high']],
             // Android: name of the chosen sound (a raw resource / channel of that name in the app; 'default' when silent or unset)
-            'android' => ['priority' => 'HIGH', 'notification' => ['sound' => in_array($message['sound'] ?? 'none', array_keys(\App\Support\PushSettings::SOUNDS), true) ? (string) $message['sound'] : 'default']],
+            'android' => ['priority' => 'HIGH', 'notification' => ['sound' => in_array($message['sound'] ?? 'none', array_keys(PushSettings::SOUNDS), true) ? (string) $message['sound'] : 'default']],
         ]];
 
         try {

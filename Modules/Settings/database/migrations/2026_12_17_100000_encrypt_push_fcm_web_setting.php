@@ -24,7 +24,7 @@ return new class extends Migration
             }
             try {
                 Crypt::decryptString($value);
-            } catch (\Throwable) {
+            } catch (Throwable) {
                 DB::table('app_settings')->where('id', $row->id)->update(['setting_value' => Crypt::encryptString($value)]);
             }
         }

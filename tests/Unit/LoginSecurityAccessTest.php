@@ -3,6 +3,8 @@
 namespace Tests\Unit;
 
 use App\Models\User;
+use App\View\Composers\SidebarComposer;
+use Modules\Company\Http\Controllers\CompanyController;
 use Modules\MenuManagement\Services\MenuAccessService;
 use Tests\TestCase;
 
@@ -21,16 +23,16 @@ class LoginSecurityAccessTest extends TestCase
     {
         $this->assertTrue(MenuAccessService::isSuperOnly('login-security'));
 
-        $company = (new \ReflectionClass(\Modules\Company\Http\Controllers\CompanyController::class))->getReflectionConstant('SUPER_ONLY')->getValue();
+        $company = (new \ReflectionClass(CompanyController::class))->getReflectionConstant('SUPER_ONLY')->getValue();
         $this->assertContains('login-security', $company, 'a company can never be given this menu');
 
-        $sidebar = (new \ReflectionClass(\App\View\Composers\SidebarComposer::class))->getReflectionConstant('ALWAYS_FOR_SUPER')->getValue();
+        $sidebar = (new \ReflectionClass(SidebarComposer::class))->getReflectionConstant('ALWAYS_FOR_SUPER')->getValue();
         $this->assertContains('login-security', $sidebar);
     }
 
     public function test_only_a_super_admin_can_read_or_write_it(): void
     {
-        $svc = new MenuAccessService();
+        $svc = new MenuAccessService;
         foreach (['admin', 'user', 'developer'] as $role) {
             $u = $this->user(false, $role);
             $this->assertFalse($svc->canRead($u, 'login-security'), "{$role} must not read it");

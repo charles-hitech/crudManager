@@ -3,12 +3,15 @@
 namespace App\Providers;
 
 use App\Support\Modules\ModuleRegistry;
-use App\View\Composers\SidebarComposer;
+use App\Support\OpsAlerts;
 use App\Support\RequestLimits;
+use App\Support\ReverbSettings;
+use App\View\Composers\SidebarComposer;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\URL;
 use Illuminate\Support\Facades\View;
@@ -48,7 +51,7 @@ class AppServiceProvider extends ServiceProvider
         View::composer('layouts.app', SidebarComposer::class);
 
         // Failed queue jobs piling up -> push alert (OpsAlerts throttles it).
-        \Illuminate\Support\Facades\Queue::failing(fn () => \App\Support\OpsAlerts::failedJobs());
+        Queue::failing(fn () => OpsAlerts::failedJobs());
 
         // Behind Cloudflare / a reverse proxy the app can see plain http. If APP_URL is https, always
         // generate https URLs and redirects so the browser never gets a blocked mixed-content redirect.
@@ -58,7 +61,7 @@ class AppServiceProvider extends ServiceProvider
 
         // Reverb connection saved in Settings > General (database) overrides the .env values. Never fatal.
         try {
-            \App\Support\ReverbSettings::apply();
+            ReverbSettings::apply();
         } catch (\Throwable) {
         }
 

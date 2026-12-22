@@ -2,9 +2,11 @@
 
 namespace Tests\Feature;
 
+use App\Http\Middleware\ValidateCsrfToken;
 use App\Models\User;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\Hash;
+use Modules\Settings\Models\AppSetting;
 use Tests\TestCase;
 
 class RememberMeTest extends TestCase
@@ -38,7 +40,7 @@ class RememberMeTest extends TestCase
     {
         $this->makeUser();
 
-        $response = $this->withoutMiddleware(\App\Http\Middleware\ValidateCsrfToken::class)
+        $response = $this->withoutMiddleware(ValidateCsrfToken::class)
             ->post('/login', ['login' => 'remember_tester', 'password' => 'secret-pass-123', 'remember' => true]);
 
         $cookie = $this->recallerCookie($response);
@@ -50,10 +52,10 @@ class RememberMeTest extends TestCase
     /** @dataProvider daysProvider */
     public function test_days_follow_the_general_setting(string $setting, float $expected): void
     {
-        \Modules\Settings\Models\AppSetting::setMany(['remember_days' => $setting]);
+        AppSetting::setMany(['remember_days' => $setting]);
         $this->makeUser();
 
-        $response = $this->withoutMiddleware(\App\Http\Middleware\ValidateCsrfToken::class)
+        $response = $this->withoutMiddleware(ValidateCsrfToken::class)
             ->post('/login', ['login' => 'remember_tester', 'password' => 'secret-pass-123', 'remember' => true]);
 
         $cookie = $this->recallerCookie($response);
@@ -68,7 +70,7 @@ class RememberMeTest extends TestCase
 
     public function test_login_page_shows_the_configured_days(): void
     {
-        \Modules\Settings\Models\AppSetting::setMany(['remember_days' => '14']);
+        AppSetting::setMany(['remember_days' => '14']);
 
         $this->get('/login')->assertOk()->assertSee('"rememberDays":14', false);
     }
@@ -77,7 +79,7 @@ class RememberMeTest extends TestCase
     {
         $this->makeUser();
 
-        $response = $this->withoutMiddleware(\App\Http\Middleware\ValidateCsrfToken::class)
+        $response = $this->withoutMiddleware(ValidateCsrfToken::class)
             ->post('/login', ['login' => 'remember_tester', 'password' => 'secret-pass-123']);
 
         $this->assertNull($this->recallerCookie($response));
@@ -87,7 +89,7 @@ class RememberMeTest extends TestCase
     {
         $user = $this->makeUser();
 
-        $response = $this->withoutMiddleware(\App\Http\Middleware\ValidateCsrfToken::class)
+        $response = $this->withoutMiddleware(ValidateCsrfToken::class)
             ->post('/login', ['login' => 'remember_tester', 'password' => 'secret-pass-123', 'remember' => true]);
         $cookie = $this->recallerCookie($response);
         $this->assertNotNull($cookie);

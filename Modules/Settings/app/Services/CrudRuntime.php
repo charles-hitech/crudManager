@@ -3,11 +3,13 @@
 namespace Modules\Settings\Services;
 
 use App\Support\ColumnCrypt;
+use Carbon\Carbon;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\ValidationException;
+use Modules\Company\Services\CurrentCompany;
 use Modules\Core\Support\CompanyDB;
 use Modules\Core\Tenancy\TenantManager;
 use Modules\Settings\Models\CrudWidget;
@@ -27,7 +29,6 @@ class CrudRuntime
     private const SCHEMA_TTL = 300;
 
     private array $schema;
-
 
     private bool $readOnly = false;
 
@@ -279,12 +280,12 @@ class CrudRuntime
      *
      * @param  array<string,string|list<string>>  $filters
      */
-    public function report(\Carbon\Carbon $from, \Carbon\Carbon $to, array $filters = []): array
+    public function report(Carbon $from, Carbon $to, array $filters = []): array
     {
         $a = $this->analytics();
         $bl = (array) $a['blocks'] + ['count' => true, 'chart' => true, 'table' => true];
         $date = $a['date'] ?: null;
-        $base = function (?\Carbon\Carbon $f = null, ?\Carbon\Carbon $t = null) use ($a, $date, $filters) {
+        $base = function (?Carbon $f = null, ?Carbon $t = null) use ($a, $date, $filters) {
             $q = $this->query();
             CrudConditionEvaluator::applyToQuery($q, $this->conditions());
             foreach ((array) $a['filters'] as $col) {
@@ -321,7 +322,7 @@ class CrudRuntime
         }
         if ($date && $bl['chart']) {
             $hourly = $from->diffInHours($to) <= 48;
-            $bucket = $hourly ? "DATE_FORMAT(".$wrap($q, $date).", '%Y-%m-%d %H:00:00')" : 'DATE('.$wrap($q, $date).')';
+            $bucket = $hourly ? 'DATE_FORMAT('.$wrap($q, $date).", '%Y-%m-%d %H:00:00')" : 'DATE('.$wrap($q, $date).')';
             $rows = (clone $q)->selectRaw("{$bucket} as b, count(*) as n")->groupBy('b')->pluck('n', 'b');
             $points = [];
             $cursor = $hourly ? $from->copy()->startOfHour() : $from->copy()->startOfDay();
@@ -940,7 +941,7 @@ class CrudRuntime
         $query = $this->refQuery($ref);
         if ($t === 'users' && ! auth()->user()?->isSuperAdmin()) {
             // Only people of the current company may be picked.
-            $company = app(\Modules\Company\Services\CurrentCompany::class)->current();
+            $company = app(CurrentCompany::class)->current();
             $query->whereIn('users.id', DB::table('company_user')->where('company_id', $company?->id ?? 0)->select('user_id'));
         }
         $q = trim($q);

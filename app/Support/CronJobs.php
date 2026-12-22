@@ -5,11 +5,12 @@ namespace App\Support;
 use Cron\CronExpression;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
+use Modules\Company\Services\CurrentCompany;
 use Modules\Core\Services\ActivityLogger;
-use Modules\Core\Services\ModeManager;
 use Modules\Core\Support\CompanyDB;
 use Modules\Settings\Models\AppSetting;
 
@@ -214,7 +215,7 @@ class CronJobs
         $startedAt = isset(self::$started[$job['key']]) ? Carbon::createFromTimestamp((int) self::$started[$job['key']]) : now()->subMinutes(5);
         unset(self::$started[$job['key']]);
         $error = $ok ? null : (self::$urlErrors[$job['key']] ?? self::latestCronError($startedAt, $job) ?? 'Job exited with a failure (no error detail was logged).');
-        self::record($job["key"], $ok, $seconds, "scheduler", $error, $job, $ok ? self::latestCronNote($job, $startedAt) : null);
+        self::record($job['key'], $ok, $seconds, 'scheduler', $error, $job, $ok ? self::latestCronNote($job, $startedAt) : null);
     }
 
     /**
@@ -250,7 +251,7 @@ class CronJobs
         }
         try {
             $row = CompanyDB::table('activity_log')->where('category', 'cron')->where('created_at', '>=', now()->subMinutes(10))
-                ->where("context->command", $job["command"])->orderByDesc('id')->first(['message', 'context', 'created_at']);
+                ->where('context->command', $job['command'])->orderByDesc('id')->first(['message', 'context', 'created_at']);
             if (! $row) {
                 return null;
             }
@@ -274,7 +275,7 @@ class CronJobs
             $wasFailing = (int) AppSetting::get("cron_{$key}_error_count", '0') > 0;
             $values = ["cron_{$key}_last" => json_encode([
                 'at' => now()->toIso8601String(), 'ok' => $ok, 'seconds' => round($seconds, 1), 'via' => $via,
-            ...($note ? ['skipped' => (bool) $note['skipped'], 'note' => mb_substr((string) $note['note'], 0, 300)] : []),
+                ...($note ? ['skipped' => (bool) $note['skipped'], 'note' => mb_substr((string) $note['note'], 0, 300)] : []),
             ])];
 
             if ($ok) {
@@ -317,7 +318,7 @@ class CronJobs
             $key = $job['key'];
             $label = (string) ($job['label'] ?? $key);
             $url = '/workflow?errors=1';
-            $companyId = app(\Modules\Company\Services\CurrentCompany::class)->hasContext() ? app(\Modules\Company\Services\CurrentCompany::class)->id() : null;
+            $companyId = app(CurrentCompany::class)->hasContext() ? app(CurrentCompany::class)->id() : null;
 
             if ($ok) {
                 if ($wasFailing) {
@@ -332,7 +333,7 @@ class CronJobs
                 PushNotifier::notify('cron_failed', $companyId, "Cron job failing: {$label}", "Failed {$count} times in a row. {$msg}", $url);
                 AppSetting::setMany(["cron_{$key}_push_alerted" => '1']);
             }
-            if (\Illuminate\Support\Facades\Cache::add("push.sync.{$key}", 1, 900)) {
+            if (Cache::add("push.sync.{$key}", 1, 900)) {
                 PushNotifier::notify('sync_result', $companyId, "Failed: {$label}", $msg, $url);
             }
         } catch (\Throwable) {

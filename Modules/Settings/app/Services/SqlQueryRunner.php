@@ -2,6 +2,7 @@
 
 namespace Modules\Settings\Services;
 
+use App\Support\ColumnCrypt;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
 
@@ -237,6 +238,7 @@ final class SqlQueryRunner
 
         return ['rows' => $count, 'table' => $table, 'stopped' => $stopped];
     }
+
     /**
      * The single primary-key column of a table that may be deleted from, or the reason it cannot.
      *
@@ -284,7 +286,7 @@ final class SqlQueryRunner
         if (! is_string($v)) {
             return $v;
         }
-        if (str_starts_with($v, \App\Support\ColumnCrypt::PREFIX) || str_starts_with($v, 'eyJpdiI6') || preg_match('/^\$2[aby]\$\d{2}\$/', $v) || str_starts_with($v, '$argon2')) {
+        if (str_starts_with($v, ColumnCrypt::PREFIX) || str_starts_with($v, 'eyJpdiI6') || preg_match('/^\$2[aby]\$\d{2}\$/', $v) || str_starts_with($v, '$argon2')) {
             return self::HIDDEN;
         }
         if (! mb_check_encoding($v, 'UTF-8')) {

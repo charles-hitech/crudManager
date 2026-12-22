@@ -4,6 +4,7 @@ namespace App\Http\Middleware;
 
 use Closure;
 use Illuminate\Http\Request;
+use Modules\Settings\Models\AppSetting;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
@@ -38,7 +39,7 @@ class SecurityHeaders
 
         // Inspect blocked (Settings > General): drop the response headers technology-detect tools read.
         try {
-            $hide = ! \Modules\Settings\Models\AppSetting::inspectAllowed();
+            $hide = ! AppSetting::inspectAllowed();
         } catch (\Throwable) {
             $hide = false; // settings table not reachable: leave the headers alone
         }

@@ -2,12 +2,21 @@
 
 namespace Tests\Feature;
 
+use App\Models\User;
+use App\Support\DatabaseAlerts;
+use App\Support\LoginAlerts;
+use App\Support\Push\FcmProvider;
 use App\Support\Push\PushProviders;
 use App\Support\PushNotifier;
 use App\Support\PushSettings;
 use App\Support\SecretCrypt;
+use Illuminate\Database\QueryException;
+use Illuminate\Http\Client\Factory;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
+use Modules\Settings\Http\Controllers\NotificationInboxController;
+use Modules\Settings\Models\PushBroadcast;
 use Modules\Settings\Models\PushDevice;
 use Tests\TestCase;
 
@@ -107,8 +116,12 @@ class PushSettingsTest extends TestCase
 
     public function test_recipient_sets_default_override_and_legacy_roles(): void
     {
-        $u = new \App\Models\User(); $u->id = 7; $u->role = 'admin';
-        $o = new \App\Models\User(); $o->id = 8; $o->role = 'user';
+        $u = new User;
+        $u->id = 7;
+        $u->role = 'admin';
+        $o = new User;
+        $o->id = 8;
+        $o->role = 'user';
 
         $this->store(['push_roles' => json_encode(['admin'])]); // legacy
         $this->assertTrue(PushSettings::includes($u, 'login_failed'));
@@ -130,23 +143,23 @@ class PushSettingsTest extends TestCase
     public function test_login_alerts_are_throttled_and_never_carry_a_password(): void
     {
         $this->store(['push_roles' => '[]', 'push_recipients' => json_encode(['default' => ['everyone' => false, 'roles' => [], 'users' => []]])]);
-        $ip = '203.0.113.' . random_int(1, 250);
-        $key = 'push.loginfail.' . sha1($ip);
+        $ip = '203.0.113.'.random_int(1, 250);
+        $key = 'push.loginfail.'.sha1($ip);
         Cache::forget($key);
 
         // A single wrong attempt sends no push any more (the critical alert comes from locked() / the permanent block).
-        \App\Support\LoginAlerts::failed($ip, null, 'password');
+        LoginAlerts::failed($ip, null, 'password');
         $this->assertFalse(Cache::has($key), 'a single failure does not alert');
-        \App\Support\LoginAlerts::locked($ip, 60);
+        LoginAlerts::locked($ip, 60);
         $this->assertTrue(Cache::has('push.loginlock.'.sha1($ip)), 'the lock alert marks the IP');
-        \App\Support\LoginAlerts::locked($ip, 60); // second one is swallowed, must not throw
+        LoginAlerts::locked($ip, 60); // second one is swallowed, must not throw
         Cache::forget('push.loginlock.'.sha1($ip));
     }
 
     public function test_database_alerts_ignore_unrelated_query_errors(): void
     {
-        $e = new \Illuminate\Database\QueryException('mysql', 'select secret from t', [], new \PDOException('Duplicate entry'));
-        $this->assertNull(\App\Support\DatabaseAlerts::label($e));
+        $e = new QueryException('mysql', 'select secret from t', [], new \PDOException('Duplicate entry'));
+        $this->assertNull(DatabaseAlerts::label($e));
     }
 
     public function test_every_push_event_has_a_notification_page_group(): void
@@ -155,9 +168,9 @@ class PushSettingsTest extends TestCase
             if ($event === 'custom') {
                 continue;
             }
-            $this->assertNotSame('other', \Modules\Settings\Http\Controllers\NotificationInboxController::groupOf($event), "{$event} needs a group on the notifications page");
+            $this->assertNotSame('other', NotificationInboxController::groupOf($event), "{$event} needs a group on the notifications page");
         }
-        $this->assertSame('other', \Modules\Settings\Http\Controllers\NotificationInboxController::groupOf('custom'));
+        $this->assertSame('other', NotificationInboxController::groupOf('custom'));
     }
 
     /** @return array{project_id: string, client_email: string, private_key: string} */
@@ -207,7 +220,7 @@ class PushSettingsTest extends TestCase
     public function test_fcm_assertion_is_a_valid_rs256_jwt(): void
     {
         $account = $this->fcmAccount($public);
-        $jwt = \App\Support\Push\FcmProvider::jwt($account, 1700000000);
+        $jwt = FcmProvider::jwt($account, 1700000000);
         [$h, $p, $sig] = explode('.', $jwt);
         $b = fn ($s) => base64_decode(strtr($s, '-_', '+/'));
 
@@ -231,10 +244,11 @@ class PushSettingsTest extends TestCase
             [404, ['error' => ['status' => 'UNREGISTERED', 'message' => 'gone']], 'gone'],
             [500, ['error' => ['status' => 'INTERNAL', 'message' => 'oops']], 'retry'],
         ] as [$code, $json, $expect]) {
-            app()->forgetInstance(\Illuminate\Http\Client\Factory::class); \Illuminate\Support\Facades\Http::clearResolvedInstances(); // a fresh fake each round: the first matching stub would win
-            \Illuminate\Support\Facades\Http::fake([
-                'oauth2.googleapis.com/*' => \Illuminate\Support\Facades\Http::response(['access_token' => 'at', 'expires_in' => 3600]),
-                'fcm.googleapis.com/*' => \Illuminate\Support\Facades\Http::response($json, $code),
+            app()->forgetInstance(Factory::class);
+            Http::clearResolvedInstances(); // a fresh fake each round: the first matching stub would win
+            Http::fake([
+                'oauth2.googleapis.com/*' => Http::response(['access_token' => 'at', 'expires_in' => 3600]),
+                'fcm.googleapis.com/*' => Http::response($json, $code),
             ]);
             Cache::forget('push.fcm.token.'.sha1('sa@demo-proj.iam.gserviceaccount.com'));
             $this->assertSame($expect, $provider->send($device, $msg), "HTTP {$code}");
@@ -246,7 +260,7 @@ class PushSettingsTest extends TestCase
     public function test_manual_device_token_is_checked_with_google(): void
     {
         $this->storeFcm($this->fcmAccount());
-        $provider = new \App\Support\Push\FcmProvider;
+        $provider = new FcmProvider;
 
         foreach ([
             [200, ['name' => 'projects/x/messages/1'], null],
@@ -254,10 +268,11 @@ class PushSettingsTest extends TestCase
             [404, ['error' => ['status' => 'NOT_FOUND', 'message' => 'x']], 'does not accept'],
             [500, ['error' => ['status' => 'INTERNAL', 'message' => 'oops']], 'Google answered 500'],
         ] as [$code, $json, $expect]) {
-            app()->forgetInstance(\Illuminate\Http\Client\Factory::class); \Illuminate\Support\Facades\Http::clearResolvedInstances();
-            \Illuminate\Support\Facades\Http::fake([
-                'oauth2.googleapis.com/*' => \Illuminate\Support\Facades\Http::response(['access_token' => 'at', 'expires_in' => 3600]),
-                'fcm.googleapis.com/*' => \Illuminate\Support\Facades\Http::response($json, $code),
+            app()->forgetInstance(Factory::class);
+            Http::clearResolvedInstances();
+            Http::fake([
+                'oauth2.googleapis.com/*' => Http::response(['access_token' => 'at', 'expires_in' => 3600]),
+                'fcm.googleapis.com/*' => Http::response($json, $code),
             ]);
             Cache::forget('push.fcm.token.'.sha1('sa@demo-proj.iam.gserviceaccount.com'));
             $why = $provider->validateToken(str_repeat('t', 40));
@@ -271,7 +286,7 @@ class PushSettingsTest extends TestCase
 
     public function test_broadcast_audience_label(): void
     {
-        $l = fn (...$a) => \Modules\Settings\Models\PushBroadcast::audienceLabel(...$a);
+        $l = fn (...$a) => PushBroadcast::audienceLabel(...$a);
 
         $this->assertSame('Everyone', $l('all', [], 0));
         $this->assertSame('1 role: Admin · CTP', $l('roles', ['Admin · CTP'], 1));

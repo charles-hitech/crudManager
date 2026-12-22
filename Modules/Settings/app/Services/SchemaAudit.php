@@ -2,9 +2,12 @@
 
 namespace Modules\Settings\Services;
 
+use App\Support\OpsAlerts;
+use App\Support\PushNotifier;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Modules\Core\Models\ActivityLog;
 use Modules\Core\Services\ActivityLogger;
 
 /**
@@ -64,7 +67,7 @@ class SchemaAudit
         try {
             // A migration run only counts when it did not succeed (a good run is already shown in the Activity Log).
             if (in_array($event, ['restore_started', 'restore_done', 'restore_failed'], true)) {
-                \App\Support\OpsAlerts::restore($event, self::cut($message, 280));
+                OpsAlerts::restore($event, self::cut($message, 280));
 
                 return;
             }
@@ -73,7 +76,7 @@ class SchemaAudit
                 return;
             }
             $by = $context['user'] ?? null;
-            \App\Support\PushNotifier::notify('db_changes', null, $failedRun ? 'Migration run failed' : 'Database changed', self::cut($message, 300).($by ? " (by {$by})" : ''), $failedRun ? '/logs?category=migration' : '/logs?category=schema');
+            PushNotifier::notify('db_changes', null, $failedRun ? 'Migration run failed' : 'Database changed', self::cut($message, 300).($by ? " (by {$by})" : ''), $failedRun ? '/logs?category=migration' : '/logs?category=schema');
         } catch (\Throwable) {
         }
     }
@@ -104,7 +107,7 @@ class SchemaAudit
     public static function page(int $page = 1, int $per = 10): array
     {
         $per = in_array($per, [10, 25, 50], true) ? $per : 10;
-        $base = self::scope(\Modules\Core\Models\ActivityLog::query());
+        $base = self::scope(ActivityLog::query());
         $total = (clone $base)->count();
         $pages = max(1, (int) ceil($total / $per));
         $page = min(max(1, $page), $pages);
@@ -121,7 +124,7 @@ class SchemaAudit
      */
     public static function recent(int $limit = 25): array
     {
-        $rows = self::scope(\Modules\Core\Models\ActivityLog::query())
+        $rows = self::scope(ActivityLog::query())
             ->orderByDesc('created_at')->orderByDesc('id')->limit($limit)->get();
 
         return self::shape($rows);
